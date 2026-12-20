@@ -1708,9 +1708,9 @@ def generate_html_report(jobs, output_path="printer_history.html", printer_ip=PR
 
             .feed-row {{
                 display: grid !important;
-                grid-template-columns: 34px minmax(0, 1fr) 82px 92px !important;
+                grid-template-columns: 34px minmax(0, 1fr) max-content max-content !important;
                 align-items: center !important;
-                gap: 7px !important;
+                gap: 8px !important;
                 padding: 3px 6px !important;
                 background: #ffffff !important;
                 border: 0.5pt solid #cbd5e1 !important;
