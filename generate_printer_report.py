@@ -10,6 +10,7 @@ import json
 import re
 import math
 import time
+import socket
 import datetime
 import urllib.request
 import urllib.parse
@@ -18,6 +19,78 @@ from concurrent.futures import ThreadPoolExecutor
 PRINTER_IP = "192.168.78.50"
 PRINTER_PORT = 7125
 DEFAULT_COST_PER_KG = 20.0  # Euro / kg
+IP_CACHE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "printer_ip.cache")
+
+def load_cached_ip():
+    try:
+        if os.path.exists(IP_CACHE_FILE):
+            with open(IP_CACHE_FILE, "r", encoding="utf-8") as f:
+                ip = f.read().strip()
+                if ip:
+                    return ip
+    except Exception:
+        pass
+    return None
+
+def save_cached_ip(ip):
+    try:
+        with open(IP_CACHE_FILE, "w", encoding="utf-8") as f:
+            f.write(ip.strip())
+    except Exception:
+        pass
+
+def is_moonraker_host(ip, port=PRINTER_PORT, timeout=0.6):
+    try:
+        with socket.create_connection((ip, port), timeout=timeout):
+            pass
+    except Exception:
+        return False
+    try:
+        url = f"http://{ip}:{port}/server/info"
+        with urllib.request.urlopen(url, timeout=1.5) as r:
+            data = json.loads(r.read().decode("utf-8"))
+            return "result" in data
+    except Exception:
+        return False
+
+def get_local_subnet_prefix(fallback_ip=PRINTER_IP):
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            local_ip = s.getsockname()[0]
+            parts = local_ip.split(".")
+            if len(parts) == 4:
+                return ".".join(parts[:3])
+    except Exception:
+        pass
+    parts = fallback_ip.split(".")
+    return ".".join(parts[:3]) if len(parts) == 4 else "192.168.1"
+
+def discover_printer_ip(port=PRINTER_PORT, preferred_ip=PRINTER_IP):
+    candidates = []
+    cached = load_cached_ip()
+    if cached:
+        candidates.append(cached)
+    if preferred_ip and preferred_ip not in candidates:
+        candidates.append(preferred_ip)
+
+    for ip in candidates:
+        if is_moonraker_host(ip, port=port, timeout=0.8):
+            save_cached_ip(ip)
+            return ip
+
+    prefix = get_local_subnet_prefix(preferred_ip)
+    print(f"Stampante non raggiungibile agli IP noti. Scansione rete {prefix}.0/24 sulla porta {port}...")
+    targets = [f"{prefix}.{i}" for i in range(1, 255) if f"{prefix}.{i}" not in candidates]
+
+    with ThreadPoolExecutor(max_workers=64) as ex:
+        for ip, ok in zip(targets, ex.map(lambda h: is_moonraker_host(h, port=port, timeout=0.35), targets)):
+            if ok:
+                print(f"Stampante trovata: {ip}:{port}")
+                save_cached_ip(ip)
+                return ip
+
+    raise RuntimeError(f"Impossibile trovare la stampante Moonraker sulla porta {port} nella rete {prefix}.0/24.")
 
 # Technical 3D Printer CAD Placeholder Vector
 PRINTER_SVG_PLACEHOLDER = """<svg class="placeholder-svg" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -2185,14 +2258,18 @@ def generate_html_report(jobs, output_path="printer_history.html"):
 def main():
     import argparse
     parser = argparse.ArgumentParser(description="Generate authentic 3D printer telemetry console.")
-    parser.add_argument("--ip", default=PRINTER_IP, help="Printer IP address")
+    parser.add_argument("--ip", default=None, help="Printer IP address (auto-discover if omitted)")
     parser.add_argument("--port", type=int, default=PRINTER_PORT, help="Printer Moonraker port")
     parser.add_argument("--limit", type=int, default=200, help="Max history jobs to fetch")
     parser.add_argument("--output", default="printer_history.html", help="Output HTML file path")
     parser.add_argument("--open", action="store_true", help="Open generated HTML file in web browser")
     args = parser.parse_args()
 
-    jobs = fetch_printer_history(ip=args.ip, port=args.port, limit=args.limit)
+    printer_ip = args.ip if args.ip else discover_printer_ip(port=args.port)
+    if args.ip:
+        save_cached_ip(args.ip)
+
+    jobs = fetch_printer_history(ip=printer_ip, port=args.port, limit=args.limit)
     generate_html_report(jobs, output_path=args.output)
 
     if args.open:
