@@ -3,7 +3,7 @@ chcp 65001 > nul
 cd /d "%~dp0"
 title Generatore Report Stampe 3D - SparkX i7
 echo ============================================================
-echo   Generazione Report Storico Stampe & Consumi SparkX i7
+echo   Generazione Report Storico Stampe ^& Consumi SparkX i7
 echo   Stampante: rilevamento automatico IP (Moonraker :7125)
 echo ============================================================
 echo.
