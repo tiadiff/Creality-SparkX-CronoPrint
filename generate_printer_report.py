@@ -79,18 +79,28 @@ def discover_printer_ip(port=PRINTER_PORT, preferred_ip=PRINTER_IP):
             save_cached_ip(ip)
             return ip
 
-    prefix = get_local_subnet_prefix(preferred_ip)
-    print(f"Stampante non raggiungibile agli IP noti. Scansione rete {prefix}.0/24 sulla porta {port}...")
-    targets = [f"{prefix}.{i}" for i in range(1, 255) if f"{prefix}.{i}" not in candidates]
+    prefixes = []
+    for ip in candidates:
+        parts = ip.split(".")
+        if len(parts) == 4:
+            p = ".".join(parts[:3])
+            if p not in prefixes:
+                prefixes.append(p)
+    local_prefix = get_local_subnet_prefix(preferred_ip)
+    if local_prefix not in prefixes:
+        prefixes.append(local_prefix)
 
-    with ThreadPoolExecutor(max_workers=64) as ex:
-        for ip, ok in zip(targets, ex.map(lambda h: is_moonraker_host(h, port=port, timeout=0.35), targets)):
-            if ok:
-                print(f"Stampante trovata: {ip}:{port}")
-                save_cached_ip(ip)
-                return ip
+    for prefix in prefixes:
+        print(f"Stampante non raggiungibile agli IP noti. Scansione rete {prefix}.0/24 sulla porta {port}...")
+        targets = [f"{prefix}.{i}" for i in range(1, 255) if f"{prefix}.{i}" not in candidates]
+        with ThreadPoolExecutor(max_workers=24) as ex:
+            for ip, ok in zip(targets, ex.map(lambda h: is_moonraker_host(h, port=port, timeout=1.5), targets)):
+                if ok:
+                    print(f"Stampante trovata: {ip}:{port}")
+                    save_cached_ip(ip)
+                    return ip
 
-    raise RuntimeError(f"Impossibile trovare la stampante Moonraker sulla porta {port} nella rete {prefix}.0/24.")
+    raise RuntimeError(f"Impossibile trovare la stampante Moonraker sulla porta {port} nelle reti: {', '.join(p + '.0/24' for p in prefixes)}.")
 
 # Technical 3D Printer CAD Placeholder Vector
 PRINTER_SVG_PLACEHOLDER = """<svg class="placeholder-svg" viewBox="0 0 80 80" fill="none" xmlns="http://www.w3.org/2000/svg">
