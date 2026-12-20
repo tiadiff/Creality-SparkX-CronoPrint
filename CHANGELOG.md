@@ -6,3 +6,4 @@
 ### Fixed
 - Escaped `&` character in `Genera_Report_Stampe.bat` header output.
 - Updated `discover_printer_ip` in `generate_printer_report.py` to also scan the printer's known subnet (`192.168.78.0/24`) with lower concurrency and longer timeout.
+- Added compact `@media print` PDF layout in `generate_printer_report.py`, fixed responsive thumbnail overlap, removed lazy-loading on inline base64 thumbnails, replaced hardcoded header IP with discovered IP, and localized `in_progress` status label.

@@ -620,7 +620,7 @@ def fetch_printer_history(ip=PRINTER_IP, port=PRINTER_PORT, limit=200):
             "filename": fname,
             "project_name": clean_name,
             "status": status,
-            "status_label": "Completata" if status == "completed" else ("Annullata" if status == "cancelled" else status.capitalize()),
+            "status_label": "Completata" if status == "completed" else ("Annullata" if status == "cancelled" else ("In corso" if status == "in_progress" else status.capitalize())),
             "start_time": start_dt.strftime("%Y-%m-%d %H:%M") if start_dt else "N/D",
             "end_time": end_dt.strftime("%Y-%m-%d %H:%M") if end_dt else "N/D",
             "timestamp": start_ts or 0,
@@ -677,7 +677,7 @@ def fetch_printer_history(ip=PRINTER_IP, port=PRINTER_PORT, limit=200):
 
     return processed_jobs
 
-def generate_html_report(jobs, output_path="printer_history.html"):
+def generate_html_report(jobs, output_path="printer_history.html", printer_ip=PRINTER_IP, printer_port=PRINTER_PORT):
     total_jobs = len(jobs)
     completed_jobs = sum(1 for j in jobs if j["status"] == "completed")
     cancelled_jobs = sum(1 for j in jobs if j["status"] == "cancelled")
@@ -1572,16 +1572,20 @@ def generate_html_report(jobs, output_path="printer_history.html"):
         }}
 
         /* Responsive Breakpoints */
-        @media (max-width: 1024px) {{
+        @media screen and (max-width: 1024px) {{
             .feed-row {{
                 grid-template-columns: 75px 1fr 160px 100px;
+            }}
+            .feed-thumb-box {{
+                width: 75px;
+                height: 75px;
             }}
             .feed-col-specs {{
                 display: none;
             }}
         }}
 
-        @media (max-width: 768px) {{
+        @media screen and (max-width: 768px) {{
             body {{
                 padding: 0.75rem;
             }}
@@ -1589,9 +1593,333 @@ def generate_html_report(jobs, output_path="printer_history.html"):
                 grid-template-columns: 60px 1fr;
                 gap: 0.75rem;
             }}
+            .feed-thumb-box {{
+                width: 60px;
+                height: 60px;
+            }}
             .feed-col-metrics, .feed-col-status {{
                 grid-column: span 2;
                 align-items: flex-start;
+            }}
+        }}
+
+        /* ============================================================
+           PRINT / PDF EXPORT — Ultra-Compact Horizontal Rows
+           ============================================================ */
+        @page {{
+            size: A4 portrait;
+            margin: 8mm 8mm;
+        }}
+
+        @media print {{
+            * {{
+                -webkit-print-color-adjust: exact !important;
+                print-color-adjust: exact !important;
+                box-shadow: none !important;
+                text-shadow: none !important;
+            }}
+
+            body {{
+                background: #ffffff !important;
+                color: #0f172a !important;
+                padding: 0 !important;
+                font-size: 8pt !important;
+                line-height: 1.25 !important;
+            }}
+
+            .console-root {{
+                max-width: 100% !important;
+                margin: 0 !important;
+            }}
+
+            .header-actions,
+            .action-toolbar,
+            .drawer-overlay {{
+                display: none !important;
+            }}
+
+            .console-header {{
+                background: #f8fafc !important;
+                border: 0.6pt solid #cbd5e1 !important;
+                border-radius: 3px !important;
+                padding: 4px 8px !important;
+                margin-bottom: 5px !important;
+                gap: 6px !important;
+                flex-wrap: nowrap !important;
+                align-items: center !important;
+                justify-content: space-between !important;
+            }}
+
+            .brand-cluster {{
+                gap: 6px !important;
+                flex-shrink: 0 !important;
+            }}
+
+            .brand-name {{
+                color: #0f172a !important;
+                font-size: 8.5pt !important;
+            }}
+
+            .conn-pill {{
+                background: #ecfdf5 !important;
+                color: #047857 !important;
+                border: 0.5pt solid #6ee7b7 !important;
+                font-size: 6.5pt !important;
+                padding: 1px 5px !important;
+            }}
+
+            .conn-dot {{
+                width: 4px !important;
+                height: 4px !important;
+                background: #059669 !important;
+            }}
+
+            .telemetry-summary {{
+                gap: 4px !important;
+                flex-wrap: nowrap !important;
+            }}
+
+            .stat-pill {{
+                background: #ffffff !important;
+                border: 0.5pt solid #cbd5e1 !important;
+                border-radius: 2px !important;
+                padding: 2px 5px !important;
+                gap: 3px !important;
+            }}
+
+            .stat-label {{
+                color: #475569 !important;
+                font-size: 5.5pt !important;
+            }}
+
+            .stat-num {{
+                color: #0f172a !important;
+                font-size: 7pt !important;
+            }}
+
+            .stat-num.green {{
+                color: #047857 !important;
+            }}
+
+            /* Feed container & ultra-compact horizontal rows */
+            .feed-container {{
+                gap: 3px !important;
+            }}
+
+            .feed-row {{
+                display: grid !important;
+                grid-template-columns: 34px minmax(0, 1fr) 82px 92px !important;
+                align-items: center !important;
+                gap: 7px !important;
+                padding: 3px 6px !important;
+                background: #ffffff !important;
+                border: 0.5pt solid #cbd5e1 !important;
+                border-radius: 3px !important;
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+            }}
+
+            .feed-thumb-box {{
+                width: 34px !important;
+                height: 34px !important;
+                background: #f1f5f9 !important;
+                border: 0.5pt solid #cbd5e1 !important;
+                border-radius: 2px !important;
+            }}
+
+            .feed-thumb-img {{
+                max-width: 92% !important;
+                max-height: 92% !important;
+                filter: none !important;
+            }}
+
+            .placeholder-svg {{
+                width: 24px !important;
+                height: 24px !important;
+            }}
+
+            .feed-col-primary {{
+                min-width: 0 !important;
+            }}
+
+            .feed-title {{
+                font-size: 8pt !important;
+                font-weight: 700 !important;
+                color: #0f172a !important;
+                margin-bottom: 1px !important;
+                line-height: 1.15 !important;
+            }}
+
+            .feed-file {{
+                font-size: 5.8pt !important;
+                color: #475569 !important;
+                margin-bottom: 2px !important;
+                line-height: 1.1 !important;
+            }}
+
+            .feed-tags {{
+                gap: 3px !important;
+            }}
+
+            .tag-pill {{
+                font-size: 5.6pt !important;
+                padding: 1px 4px !important;
+                border-radius: 2px !important;
+                background: #f8fafc !important;
+                border: 0.4pt solid #cbd5e1 !important;
+                color: #1e293b !important;
+                line-height: 1.2 !important;
+                gap: 2px !important;
+            }}
+
+            .tag-pill strong {{
+                font-size: 5.4pt !important;
+                color: #475569 !important;
+            }}
+
+            .tag-pill.green {{
+                background: #ecfdf5 !important;
+                border-color: #6ee7b7 !important;
+                color: #047857 !important;
+            }}
+
+            .tag-pill.highlight {{
+                background: #f1f5f9 !important;
+                border-color: #cbd5e1 !important;
+                color: #0f172a !important;
+            }}
+
+            .color-dot {{
+                width: 6px !important;
+                height: 6px !important;
+                border: 0.5pt solid #475569 !important;
+            }}
+
+            .feed-col-specs {{
+                display: none !important;
+            }}
+
+            .feed-col-metrics {{
+                gap: 1px !important;
+                align-items: flex-end !important;
+                text-align: right !important;
+                white-space: nowrap !important;
+            }}
+
+            .metric-duration {{
+                font-size: 7pt !important;
+                color: #0f172a !important;
+                gap: 2px !important;
+                justify-content: flex-end !important;
+            }}
+
+            .metric-delta {{
+                font-size: 5.5pt !important;
+                color: #047857 !important;
+            }}
+
+            .metric-grams {{
+                font-size: 5.8pt !important;
+                color: #334155 !important;
+            }}
+
+            .metric-cost {{
+                font-size: 6.8pt !important;
+                color: #047857 !important;
+                margin-top: 0 !important;
+            }}
+
+            .feed-col-status {{
+                gap: 1px !important;
+                align-items: flex-end !important;
+                white-space: nowrap !important;
+            }}
+
+            .status-badge {{
+                font-size: 5.2pt !important;
+                padding: 1px 4px !important;
+                border-radius: 2px !important;
+            }}
+
+            .status-badge.completed {{
+                background: #ecfdf5 !important;
+                color: #047857 !important;
+                border: 0.5pt solid #6ee7b7 !important;
+            }}
+
+            .status-badge.cancelled {{
+                background: #f1f5f9 !important;
+                color: #475569 !important;
+                border: 0.5pt solid #cbd5e1 !important;
+            }}
+
+            .status-badge.in_progress {{
+                background: #fef3c7 !important;
+                color: #92400e !important;
+                border: 0.5pt solid #fcd34d !important;
+            }}
+
+            .feed-date {{
+                font-size: 5.8pt !important;
+                color: #1e293b !important;
+                line-height: 1.15 !important;
+            }}
+
+            .feed-job-id {{
+                font-size: 5.2pt !important;
+                color: #64748b !important;
+            }}
+
+            /* Table print view */
+            .table-container {{
+                border: 0.5pt solid #cbd5e1 !important;
+                overflow: visible !important;
+            }}
+
+            th {{
+                background: #f1f5f9 !important;
+                color: #0f172a !important;
+                font-size: 5.5pt !important;
+                padding: 3px 4px !important;
+                border-bottom: 0.6pt solid #94a3b8 !important;
+            }}
+
+            td {{
+                color: #0f172a !important;
+                font-size: 5.8pt !important;
+                padding: 2px 4px !important;
+                border-bottom: 0.4pt solid #cbd5e1 !important;
+            }}
+
+            .table-thumb {{
+                width: 24px !important;
+                height: 24px !important;
+                background: #f1f5f9 !important;
+                border: 0.4pt solid #cbd5e1 !important;
+            }}
+
+            /* Gallery print view */
+            .gallery-grid {{
+                grid-template-columns: repeat(4, 1fr) !important;
+                gap: 5px !important;
+            }}
+
+            .gallery-item {{
+                background: #ffffff !important;
+                border: 0.5pt solid #cbd5e1 !important;
+                break-inside: avoid !important;
+                page-break-inside: avoid !important;
+            }}
+
+            .gallery-viewport {{
+                height: 75px !important;
+                background: #f1f5f9 !important;
+                border-bottom: 0.5pt solid #cbd5e1 !important;
+            }}
+
+            .gallery-body {{
+                padding: 4px 5px !important;
+                gap: 2px !important;
             }}
         }}
     </style>
@@ -1602,7 +1930,7 @@ def generate_html_report(jobs, output_path="printer_history.html"):
         <header class="console-header">
             <div class="brand-cluster">
                 <span class="brand-name">SPARKX i7 TELEMETRY</span>
-                <span class="conn-pill"><span class="conn-dot"></span>192.168.78.50:7125</span>
+                <span class="conn-pill"><span class="conn-dot"></span>{printer_ip}:{printer_port}</span>
             </div>
 
             <!-- Integrated Telemetry Strip -->
@@ -1767,7 +2095,7 @@ def generate_html_report(jobs, output_path="printer_history.html"):
 
             c.innerHTML = jobs.map(j => {{
                 const thumbHtml = j.thumbnail 
-                    ? `<img class="feed-thumb-img" src="${{j.thumbnail}}" alt="${{j.project_name}}" loading="lazy">`
+                    ? `<img class="feed-thumb-img" src="${{j.thumbnail}}" alt="${{j.project_name}}">`
                     : svgPlaceholder;
 
                 const cost = ((j.filament_g * costPerKg) / 1000.0).toFixed(2);
@@ -1841,7 +2169,7 @@ def generate_html_report(jobs, output_path="printer_history.html"):
 
             c.innerHTML = jobs.map(j => {{
                 const thumbHtml = j.thumbnail 
-                    ? `<img src="${{j.thumbnail}}" alt="${{j.project_name}}" loading="lazy">`
+                    ? `<img src="${{j.thumbnail}}" alt="${{j.project_name}}">`
                     : svgPlaceholder;
 
                 const cost = ((j.filament_g * costPerKg) / 1000.0).toFixed(2);
@@ -2280,7 +2608,7 @@ def main():
         save_cached_ip(args.ip)
 
     jobs = fetch_printer_history(ip=printer_ip, port=args.port, limit=args.limit)
-    generate_html_report(jobs, output_path=args.output)
+    generate_html_report(jobs, output_path=args.output, printer_ip=printer_ip, printer_port=args.port)
 
     if args.open:
         import webbrowser
