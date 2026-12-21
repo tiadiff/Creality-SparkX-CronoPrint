@@ -120,6 +120,12 @@ This queries Moonraker, extracts G-code metadata, produces `printer_history.html
 
 ## Release Notes
 
+### Version 1.2.1
+- Added dynamic multi-subnet Moonraker printer IP auto-discovery with local caching (`printer_ip.cache`) in `generate_printer_report.py`, scanning both known (`192.168.78.0/24`) and local IPv4 subnets on port `7125` with tuned concurrency and timeout.
+- Redesigned `@media print` PDF export layout with ultra-compact horizontal rows using `max-content` metrics and status columns to prevent overlap and fit many more entries per A4 page.
+- Fixed responsive thumbnail overlap, removed lazy-loading on inline base64 thumbnails, replaced the hardcoded header IP with the discovered address, and localized `in_progress` status labels.
+- Escaped the `&` character in `Genera_Report_Stampe.bat` header output.
+
 ### Version 1.2.0
 - Added Multi-Filament and Multi-Color spool accounting: itemized usage per color in grams, percentage, and length, with individual filament cards and multi-color segmented progress bars.
 - Added Finished Model vs. Waste Feature Breakdown: streaming relative extrusion analysis classifying Outer/Inner walls, Infill, Top surface, Prime/Wipe towers, Supports, and Brims.

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2026-12-21
+### Changed
+- Added v1.2.1 release notes to `README.md` and prepared GitHub release `v1.2.1`.
+
 ## 2026-12-20
 ### Added
 - Added dynamic Moonraker printer IP auto-discovery with local cache (`printer_ip.cache`) in `generate_printer_report.py` and updated `Genera_Report_Stampe.bat`.
