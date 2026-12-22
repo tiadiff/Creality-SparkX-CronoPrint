@@ -88,6 +88,8 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 
 ![Statistics view](docs/statistics.png)
 
+![Inspector drawer with an example note and the other prints of the project](docs/inspector.png)
+
 ### 6. Extended Italian Localization & Typographic Contrast
 * Italian extended date format (e.g., `Lunedi 7 Gennaio 2026, 17:32`).
 * Distinct, unambiguous badge labels for `Ugello` (Nozzle), `Layer` (Height), `Infill` (Density/Pattern), and `Supporti` (Supports).
@@ -145,6 +147,17 @@ This queries Moonraker, extracts G-code metadata, produces `printer_history.html
 
 ## Release Notes
 
+### Version 1.3.0
+- Fixed the syntax error that kept the page of the console from starting in v1.2.0 and v1.2.1.
+- Added the Statistics view, the period filter, and a bar with the count and the totals of the jobs shown.
+- Added personal notes, the comparison with the other prints of the same project, and a summary of the prints that ended while the console was closed.
+- Added Windows notices when a print ends, is interrupted or stays paused, the progress on the taskbar, the expected end of the print in progress, and the automatic sync when a print starts or ends.
+- Corrected costs and usage: interrupted prints count only the filament really extruded, resumed prints are counted once, and the current rate applies everywhere.
+- Read the complete print history instead of its first 100 records, and kept the details of the jobs whose file was deleted from the printer.
+- Made the console find the printer again when its address changes, and report the syncs that fail.
+- Built the standalone report from the page of the console, with the same views, filters and statistics.
+- Left the settings and the history of the PC that builds it out of the release package.
+
 ### Version 1.2.1
 - Added dynamic multi-subnet Moonraker printer IP auto-discovery with local caching (`printer_ip.cache`) in `generate_printer_report.py`, scanning both known (`192.168.78.0/24`) and local IPv4 subnets on port `7125` with tuned concurrency and timeout.
 - Redesigned `@media print` PDF export layout with ultra-compact horizontal rows using `max-content` metrics and status columns to prevent overlap and fit many more entries per A4 page.
@@ -177,6 +190,7 @@ This queries Moonraker, extracts G-code metadata, produces `printer_history.html
 │   ├── app.ico                     # Application icon
 │   └── wwwroot/index.html          # High-contrast dark-mode dashboard UI (emerald accents), also used by the report
 ├── docs/statistics.png             # Statistics view shown in this document
+├── docs/inspector.png              # Inspector drawer shown in this document
 ├── deletable_Avvia_SparkX_Console.bat  # Launcher script: compiles the sources and starts SparkXPrintConsole.exe
 ├── Genera_Report_Stampe.bat        # Batch script: generates standalone printer_history.html & opens browser
 ├── generate_printer_report.py      # Standalone Python Moonraker history & range extractor

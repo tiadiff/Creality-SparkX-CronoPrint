@@ -50,6 +50,12 @@ namespace SparkXPrintConsole
         /// <summary>Start of the pause that is still to be told.</summary>
         private DateTime? _pausedSince = null;
 
+        /// <summary>Notes that the user is writing, by the ID of their job.</summary>
+        private readonly Dictionary<string, string> _unsavedNotes = new();
+
+        /// <summary>It starts again at every key: when it ends, the user has stopped writing.</summary>
+        private readonly System.Windows.Forms.Timer _noteTimer = new() { Interval = 400 };
+
         private (string ip, int port) PrinterAddress => (_settings.PrinterIp, _settings.PrinterPort);
 
         public MainForm()
@@ -62,6 +68,9 @@ namespace SparkXPrintConsole
 
             _pollTimer.Interval = Math.Max(1000, _settings.PollIntervalSeconds * 1000);
             _pollTimer.Tick += async (s, e) => await PollLiveStatusAsync();
+
+            _noteTimer.Tick += (s, e) => SaveNotes();
+            this.FormClosing += (s, e) => SaveNotes();
         }
 
         private void InitializeComponent()
@@ -156,11 +165,13 @@ namespace SparkXPrintConsole
             // 1. First send cached history immediately so the user sees everything instantly
             _currentJobs = PrinterService.LoadCachedHistory();
 
+            var (notes, notesError) = ReadNotes();
             var initPayload = new
             {
                 type = "init",
                 jobs = _currentJobs,
-                notes = ReadNotes(),
+                notes,
+                notesError,
                 costPerKg = _settings.CostPerKg,
                 printerIp = _settings.PrinterIp,
                 printerPort = _settings.PrinterPort,
@@ -375,11 +386,13 @@ namespace SparkXPrintConsole
                 _currentJobs = jobs;
                 PrinterService.SaveCachedHistory(_currentJobs);
                 NotifyPrintEnd();
+                var (notes, notesError) = ReadNotes();
                 PostJsonToWeb(new
                 {
                     type = "history_updated",
                     jobs = _currentJobs,
-                    notes = ReadNotes(),
+                    notes,
+                    notesError,
                     endedJobIds,
                     notice
                 });
@@ -390,18 +403,25 @@ namespace SparkXPrintConsole
             }
         }
 
-        /// <summary>Notes by the ID of their job, null when their file cannot be read.</summary>
-        private Dictionary<string, string>? ReadNotes()
+        /// <summary>Notes by the ID of their job, or why their file cannot be read.</summary>
+        private (Dictionary<string, string>? notes, string? error) ReadNotes()
         {
             try
             {
-                return JobNotes.Find(_currentJobs);
+                return (JobNotes.Find(_currentJobs), null);
             }
             catch (InvalidDataException ex)
             {
-                PostNotice($"Note personali non lette: {ex.Message}", "error");
-                return null;
+                return (null, $"Note personali non lette: {ex.Message}");
             }
+        }
+
+        /// <summary>To be called when the user stops writing, closes the window or needs the notes in their file.</summary>
+        private void SaveNotes()
+        {
+            _noteTimer.Stop();
+            foreach (var (jobId, text) in _unsavedNotes) SaveNote(jobId, text);
+            _unsavedNotes.Clear();
         }
 
         /// <summary>Always answers with "note_saved", because the page keeps the text until it knows that it is safe.</summary>
@@ -551,8 +571,10 @@ namespace SparkXPrintConsole
                     _settings.Save();
                     break;
 
-                case "save_note":
-                    SaveNote(message.GetProperty("jobId").GetString() ?? "", message.GetProperty("text").GetString() ?? "");
+                case "note_changed":
+                    _unsavedNotes[message.GetProperty("jobId").GetString() ?? ""] = message.GetProperty("text").GetString() ?? "";
+                    _noteTimer.Stop();
+                    _noteTimer.Start();
                     break;
 
                 case "get_breakdown":
@@ -606,6 +628,7 @@ namespace SparkXPrintConsole
 
         private void ExportJobsToCsv(List<PrintJob> jobs)
         {
+            SaveNotes();
             var notes = JobNotes.Find(jobs);
             using var dialog = new SaveFileDialog
             {

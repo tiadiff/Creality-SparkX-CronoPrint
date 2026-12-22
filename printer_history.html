@@ -1683,7 +1683,7 @@
             font-family: var(--font-mono);
             font-size: 12px;
             color: var(--fg-muted);
-            word-break: break-all;
+            overflow-wrap: anywhere;
         }
 
         .text-button {
@@ -2749,7 +2749,7 @@
                     <label class="form-label" for="noteInput">Note personali</label>
                     <span class="stats-note" id="noteState" role="status"></span>
                 </div>
-                <textarea class="form-input note-input" id="noteInput" maxlength="2000" rows="1" oninput="onNoteInput()" onblur="saveNotes()"
+                <textarea class="form-input note-input" id="noteInput" maxlength="2000" rows="1" oninput="onNoteInput()" onblur="sendNotes()"
                     placeholder="Com'è andata, cosa cambiare la prossima volta..."></textarea>
             </div>
 
@@ -2921,7 +2921,7 @@
             init(msg) {
                 applySettings(msg);
                 showView(msg.viewMode);
-                showJobs(msg.jobs, msg.notes);
+                showJobs(msg);
             },
             settings_updated(msg) {
                 applySettings(msg);
@@ -2934,7 +2934,7 @@
             history_updated(msg) {
                 setSyncing(false);
                 showNotice('sync', msg.notice);
-                showJobs(msg.jobs, msg.notes);
+                showJobs(msg);
                 showEndedJobs(msg.endedJobIds);
             },
             sync_failed(msg) {
@@ -2983,9 +2983,10 @@
         const findJob = jobId => allJobs.find(j => j.job_id === jobId);
 
         // Without the stored notes, because their file cannot be read, the ones on screen stay
-        function showJobs(jobs, storedNotes) {
+        function showJobs({ jobs, notes: storedNotes, notesError }) {
             allJobs = jobs ?? [];
             if (storedNotes) notes = new Map(Object.entries(storedNotes));
+            showNotice('notes', notesError, 'error');
             searchTexts = new Map(allJobs.map(j => [j.job_id, searchTextOf(j)]));
             updateFilterOptions();
             renderAll();
@@ -3251,21 +3252,18 @@
         // ---------- PERSONAL NOTES ----------
 
         const noteOf = j => unsavedNotes.get(j.job_id) ?? notes.get(j.job_id) ?? '';
-        let noteTimer = 0;
 
-        // The note is saved while the user writes it
         function onNoteInput() {
             const text = byId('noteInput').value;
             unsavedNotes.set(selectedJobId, text.trim() ? text : '');
             byId('noteState').textContent = '';
-            clearTimeout(noteTimer);
-            noteTimer = setTimeout(saveNotes, 400);
+            sendNotes();
         }
 
-        // Also tries again with the ones that could not be saved
-        function saveNotes() {
-            clearTimeout(noteTimer);
-            for (const [jobId, text] of unsavedNotes) sendToHost('save_note', { jobId, text });
+        // At every key: the console saves a note when the user stops writing, or closes the window before that.
+        // The ones that could not be saved are sent again
+        function sendNotes() {
+            for (const [jobId, text] of unsavedNotes) sendToHost('note_changed', { jobId, text });
         }
 
         // To be called with the answer of the console. The user may have gone on writing, or opened another job
@@ -4425,7 +4423,7 @@
             byId('btnNextJob').disabled = position < 0 || position === shownJobs.length - 1;
 
             byId('modalTitle').textContent = j.project_name;
-            byId('modalFilename').textContent = `${j.filename} \u2022 Job #${j.job_id}`;
+            byId('modalFilename').textContent = `${j.filename} \u2022 Job\u00a0#${j.job_id}`;
             byId('modalImgWrap').innerHTML = thumbnailHtml(j);
             const hasFile = Boolean(j.filename) && fileExists(j);
             byId('btnDrawerReprint').disabled = !hasFile;
@@ -4745,7 +4743,7 @@
             const createdAt = new Date(report.createdAt * 1000).toLocaleString('it-IT').slice(0, -3); // Without the seconds
             byId('connText').textContent = `REPORT DEL ${createdAt}`;
             applySettings(report);
-            showJobs(report.jobs);
+            showJobs(report);
         }
     </script>
 </body>

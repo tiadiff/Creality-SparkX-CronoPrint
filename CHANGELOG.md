@@ -8,11 +8,11 @@
 - Added the expected end and the time left of the print in progress.
 - Added Windows notices when a print ends, is interrupted or stays paused for more than a minute, and the progress in the window title, on the taskbar and in the notification area (`DesktopStatus.cs`); the notices can be turned off in the settings.
 - Added the automatic sync when a print starts or ends and when the printer is back online.
-- Added personal notes about the prints (`JobNotes.cs`): saved while they are written, shown in the list, found by the search and exported to CSV, but left out of the report. They stay in `%APPDATA%\SparkXPrintConsole`, where every version of the console finds them.
+- Added personal notes about the prints (`JobNotes.cs`): saved while they are written, even if the window is closed right after the last key, shown in the list, found by the search and exported to CSV, but left out of the report. They stay in `%APPDATA%\SparkXPrintConsole`, where every version of the console finds them.
 - Added to the inspector the other prints of the same project, with the settings that differ, and the previous and next job, also with the arrow keys.
 - Added a summary of the prints that ended while the console was closed or the printer was unreachable.
 - Added the `ReleaseZip` target to `SparkXPrintConsole.csproj`, which makes the package of a release without the settings and the history of the PC that builds it.
-- Added the application icon (`app.ico`), and a screenshot of the statistics to `README.md` (`docs/statistics.png`).
+- Added the application icon (`app.ico`), and screenshots of the statistics and of the inspector to `README.md` (`docs/statistics.png`, `docs/inspector.png`).
 ### Changed
 - Kept the details read from every G-code in `history_cache.json`: a sync reads only the files it does not know, and the jobs whose file was deleted from the printer stay complete.
 - Read the first 128 KB and the last 160 KB of each file, eight files at a time.
@@ -23,6 +23,7 @@
 - Allowed only one open console: another launch brings it to the front.
 - Disabled reprint and download when the file is no longer on the printer.
 - Compiled the sources at every start of `deletable_Avvia_SparkX_Console.bat`, which opens the last compiled version when it cannot.
+- Added v1.3.0 release notes to `README.md` and prepared GitHub release `v1.3.0`.
 ### Fixed
 - Removed a duplicated block in `SparkXPrintConsole/wwwroot/index.html` whose syntax error kept the whole console page from starting.
 - Read the complete print history page by page instead of the first 100 (console) or 200 (`generate_printer_report.py`) records.
