@@ -1,235 +1,196 @@
-using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.IO;
-using System.Net.Http;
+using System.Globalization;
+using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Threading.Tasks;
 
 namespace SparkXPrintConsole
 {
     public class PrinterService
     {
-        private static readonly HttpClient Http = new HttpClient { Timeout = TimeSpan.FromSeconds(6) };
+        /// <summary>To be raised when the reading of the files changes: the stored details are then read again.</summary>
+        private const int DetailsVersion = 1;
+
+        private const int HistoryPageSize = 100;
+        private const int ParallelFileReads = 8;
+        private const int HeadBytes = 128 * 1024; // The largest thumbnails end after the first 50 KB
+        private const int TailBytes = 160 * 1024;
+        private const string NotAvailable = "N/D";
+
+        /// <summary>2024-01-01: the printer writes older dates until it gets the time from the network.</summary>
+        private const double FirstValidTime = 1704067200;
+        private const double ProgressToTellPace = 0.05;
+        private const double ResumeToleranceSec = 120;
+        private static readonly CultureInfo Italian = CultureInfo.GetCultureInfo("it-IT");
+
+        private static readonly TimeSpan LiveTimeout = TimeSpan.FromSeconds(4);
+        private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(10);
+        private static readonly TimeSpan PrintStartTimeout = TimeSpan.FromSeconds(30);
+        private static readonly TimeSpan WholeFileTimeout = TimeSpan.FromMinutes(10);
+        private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
+
         private static readonly string CacheFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "history_cache.json");
         private static readonly string BreakdownCacheFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "feature_breakdown_cache.json");
-        private static readonly ConcurrentDictionary<string, FileMetadata> ActiveFileMetaCache = new();
+        private static readonly object BreakdownCacheLock = new();
+        private static readonly ConcurrentDictionary<string, PrintJob> ActiveFiles = new();
+        private static readonly ConcurrentDictionary<string, bool> ActiveFileRequests = new();
 
-        public static async Task<LivePrinterStatus> GetLiveStatusAsync(string ip, int port, Dictionary<string, string>? thumbCache = null)
+        // Arcs (G2/G3) extrude too, and a retraction is a negative E that the next recovery gives back
+        private static readonly Regex ExtrusionRegex = new(@"^G[0-3]\s[^;]*?\bE(-?\d*\.?\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+        public static async Task<LivePrinterStatus> GetLiveStatusAsync(string ip, int port, double costPerKg)
         {
-            var status = new LivePrinterStatus { IsConnected = false, State = "offline", StateLabel = "Disconnessa" };
             try
             {
-                var url = $"http://{ip}:{port}/printer/objects/query?print_stats&extruder&heater_bed&virtual_sdcard&idle_timeout&display_status";
-                var res = await Http.GetStringAsync(url);
-                using var doc = JsonDocument.Parse(res);
-                if (doc.RootElement.TryGetProperty("result", out var result) &&
-                    result.TryGetProperty("status", out var st))
-                {
-                    status.IsConnected = true;
-
-                    string rawState = "ready";
-                    if (st.TryGetProperty("print_stats", out var ps))
-                    {
-                        rawState = ps.TryGetProperty("state", out var stateEl) ? stateEl.GetString() ?? "ready" : "ready";
-                        status.Filename = ps.TryGetProperty("filename", out var fEl) ? fEl.GetString() ?? "" : "";
-
-                        if (ps.TryGetProperty("print_duration", out var durEl))
-                        {
-                            status.PrintDurationSec = durEl.GetDouble();
-                            status.PrintDurationStr = FormatDuration(status.PrintDurationSec);
-                        }
-
-                        if (ps.TryGetProperty("filament_used", out var filEl))
-                        {
-                            var mm = filEl.GetDouble();
-                            status.FilamentUsedM = Math.Round(mm / 1000.0, 2);
-                            status.FilamentUsedG = Math.Round((mm * Math.PI * Math.Pow(1.75 / 2.0, 2) / 1000.0) * 1.24, 1);
-                        }
-
-                        if (ps.TryGetProperty("z_pos", out var zEl))
-                        {
-                            status.CurrentZ = Math.Round(zEl.GetDouble(), 2);
-                        }
-
-                        if (ps.TryGetProperty("info", out var infoEl))
-                        {
-                            if (infoEl.TryGetProperty("current_layer", out var clEl) && clEl.ValueKind == JsonValueKind.Number)
-                                status.CurrentLayer = clEl.GetInt32();
-                            if (infoEl.TryGetProperty("total_layer", out var tlEl) && tlEl.ValueKind == JsonValueKind.Number)
-                                status.TotalLayers = tlEl.GetInt32();
-                        }
-                    }
-
-                    string idleState = "";
-                    double idleTime = 0.0;
-                    if (st.TryGetProperty("idle_timeout", out var it))
-                    {
-                        if (it.TryGetProperty("state", out var itStateEl)) idleState = itStateEl.GetString() ?? "";
-                        if (it.TryGetProperty("printing_time", out var itTimeEl)) idleTime = itTimeEl.GetDouble();
-                    }
-
-                    bool vsdActive = false;
-                    double vsdProgress = 0.0;
-                    string vsdPath = "";
-                    if (st.TryGetProperty("virtual_sdcard", out var vsd))
-                    {
-                        if (vsd.TryGetProperty("is_active", out var vsdActEl)) vsdActive = vsdActEl.GetBoolean();
-                        if (vsd.TryGetProperty("progress", out var vsdProgEl)) vsdProgress = vsdProgEl.GetDouble();
-                        if (vsd.TryGetProperty("file_path", out var vsdPathEl)) vsdPath = vsdPathEl.GetString() ?? "";
-
-                        if (status.CurrentLayer == 0 && vsd.TryGetProperty("layer", out var layerEl) && layerEl.ValueKind == JsonValueKind.Number)
-                            status.CurrentLayer = layerEl.GetInt32();
-                        if (status.TotalLayers == 0 && vsd.TryGetProperty("layer_count", out var lCntEl) && lCntEl.ValueKind == JsonValueKind.Number)
-                            status.TotalLayers = lCntEl.GetInt32();
-                    }
-
-                    double dispProgress = 0.0;
-                    if (st.TryGetProperty("display_status", out var ds))
-                    {
-                        if (ds.TryGetProperty("progress", out var dsProgEl)) dispProgress = dsProgEl.GetDouble();
-                    }
-
-                    double progress = Math.Max(vsdProgress, dispProgress);
-                    status.ProgressPct = Math.Round(progress * 100.0, 1);
-
-                    if (string.IsNullOrEmpty(status.Filename) && !string.IsNullOrEmpty(vsdPath))
-                    {
-                        status.Filename = Path.GetFileName(vsdPath);
-                    }
-                    status.ProjectName = CleanProjectName(status.Filename);
-
-                    if (st.TryGetProperty("extruder", out var ext))
-                    {
-                        if (ext.TryGetProperty("temperature", out var tEl)) status.NozzleTemp = Math.Round(tEl.GetDouble(), 1);
-                        if (ext.TryGetProperty("target", out var tgtEl)) status.NozzleTarget = Math.Round(tgtEl.GetDouble(), 1);
-                    }
-
-                    if (st.TryGetProperty("heater_bed", out var bed))
-                    {
-                        if (bed.TryGetProperty("temperature", out var tEl)) status.BedTemp = Math.Round(tEl.GetDouble(), 1);
-                        if (bed.TryGetProperty("target", out var tgtEl)) status.BedTarget = Math.Round(tgtEl.GetDouble(), 1);
-                    }
-
-                    // Determine print state
-                    rawState = rawState.ToLowerInvariant();
-                    bool isIdlePrinting = idleState.Equals("Printing", StringComparison.OrdinalIgnoreCase);
-                    bool isHeating = status.NozzleTarget > 0 || status.BedTarget > 0;
-
-                    if (rawState == "printing")
-                    {
-                        status.IsPrinting = true;
-                        status.State = "printing";
-                        status.StateLabel = "In Stampa";
-                    }
-                    else if (rawState == "paused")
-                    {
-                        status.IsPrinting = true;
-                        status.State = "paused";
-                        status.StateLabel = "In Pausa";
-                    }
-                    else if (rawState == "standby" && (isIdlePrinting || vsdActive || (isHeating && !string.IsNullOrEmpty(status.Filename))))
-                    {
-                        status.IsPrinting = true;
-                        status.State = "preparing";
-                        status.StateLabel = "In Preparazione / Riscaldamento";
-                        if (status.PrintDurationSec <= 0 && idleTime > 0)
-                        {
-                            status.PrintDurationSec = idleTime;
-                            status.PrintDurationStr = FormatDuration(idleTime);
-                        }
-                    }
-                    else
-                    {
-                        status.IsPrinting = false;
-                        status.State = rawState == "complete" ? "completed" : (rawState == "cancelled" ? "cancelled" : (rawState == "error" ? "error" : "ready"));
-                        status.StateLabel = status.State == "ready" ? "Pronta" : (status.State == "completed" ? "Completata" : (status.State == "cancelled" ? "Interrotta" : status.State));
-                    }
-
-                    // Fetch / apply thumbnail and estimated duration for active print
-                    if (!string.IsNullOrEmpty(status.Filename))
-                    {
-                        if (thumbCache != null && thumbCache.TryGetValue(status.Filename, out var t))
-                        {
-                            status.Thumbnail = t;
-                        }
-
-                        if (ActiveFileMetaCache.TryGetValue(status.Filename, out var m))
-                        {
-                            if (string.IsNullOrEmpty(status.Thumbnail)) status.Thumbnail = m.Thumbnail;
-                            status.TimeEstStr = m.TimeEst ?? "N/D";
-                            if (status.TotalLayers == 0 && m.TotalLayers.HasValue) status.TotalLayers = m.TotalLayers.Value;
-
-                            status.IsMulticolor = m.FilamentColors.Count > 1 || m.FilamentGramsList.Count > 1;
-                            status.FilamentChanges = m.TotalFilamentChanges;
-
-                            var totalPlannedG = m.TotalFilamentGrams ?? (m.FilamentGramsList.Count > 0 ? m.FilamentGramsList.Sum() : (m.FilamentGEst ?? 0.0));
-                            var filList = new List<FilamentColorInfo>();
-                            int slotCount = Math.Max(m.FilamentGramsList.Count, Math.Max(m.FilamentColors.Count, 1));
-                            for (int i = 0; i < slotCount; i++)
-                            {
-                                double g = (i < m.FilamentGramsList.Count) ? m.FilamentGramsList[i] : (slotCount == 1 ? totalPlannedG : 0.0);
-                                if (slotCount > 1 && g <= 0.05) continue;
-                                double meters = (i < m.FilamentMetersList.Count) ? m.FilamentMetersList[i] : 0.0;
-                                double cost = (i < m.FilamentCostsList.Count) ? m.FilamentCostsList[i] : 0.0;
-                                string hex = (i < m.FilamentColors.Count) ? m.FilamentColors[i] : (i == 0 ? "#10B981" : "#3B82F6");
-                                string type = (i < m.FilamentTypes.Count) ? m.FilamentTypes[i] : (m.FilamentType ?? "PLA");
-                                string name = (i < m.FilamentNames.Count) ? m.FilamentNames[i] : (m.FilamentName ?? "Standard");
-                                double pct = totalPlannedG > 0 ? (g / totalPlannedG) * 100.0 : 100.0;
-
-                                filList.Add(new FilamentColorInfo
-                                {
-                                    Index = i,
-                                    ColorHex = hex,
-                                    Name = name,
-                                    Type = type,
-                                    UsedG = Math.Round(g, 2),
-                                    UsedM = Math.Round(meters, 2),
-                                    CostEur = Math.Round(cost, 2),
-                                    Pct = Math.Round(pct, 1)
-                                });
-                            }
-                            status.Filaments = filList;
-
-                            var cache = LoadFeatureBreakdownCache();
-                            var key = Path.GetFileName(status.Filename);
-                            if (cache.TryGetValue(key, out var cachedEntry))
-                            {
-                                status.Breakdown = BuildBreakdownFromPercentages(
-                                    cachedEntry.ModelPct, cachedEntry.SupportPct, cachedEntry.PrimeTowerPct, cachedEntry.BrimPct,
-                                    totalPlannedG, m.TotalFilamentCost ?? 0.0);
-                            }
-                            else if (m.EnableSupport == "0" && m.EnablePrimeTower != "1" && (m.BrimType == "no_brim" || m.BrimWidth == "0" || string.IsNullOrEmpty(m.BrimWidth)))
-                            {
-                                status.Breakdown = BuildBreakdownFromPercentages(100.0, 0.0, 0.0, 0.0, totalPlannedG, m.TotalFilamentCost ?? 0.0);
-                            }
-                        }
-                        else if (status.IsPrinting)
-                        {
-                            // Asynchronously extract metadata once for active file
-                            _ = Task.Run(async () =>
-                            {
-                                try
-                                {
-                                    var meta = await ExtractFileMetadataAsync(ip, port, status.Filename, 0);
-                                    ActiveFileMetaCache[status.Filename] = meta;
-                                }
-                                catch { }
-                            });
-                        }
-                    }
-                }
+                var json = await GetStringAsync(
+                    $"http://{ip}:{port}/printer/objects/query?print_stats&extruder&heater_bed&virtual_sdcard&idle_timeout&display_status",
+                    LiveTimeout);
+                using var doc = JsonDocument.Parse(json);
+                return ReadLiveStatus(ip, port, costPerKg, doc.RootElement.GetProperty("result").GetProperty("status"));
             }
             catch
             {
-                status.IsConnected = false;
-                status.State = "offline";
-                status.StateLabel = "Disconnessa";
+                return new LivePrinterStatus { State = "offline", StateLabel = "Disconnessa" };
             }
+        }
+
+        private static LivePrinterStatus ReadLiveStatus(string ip, int port, double costPerKg, JsonElement objects)
+        {
+            var printStats = GetValue(objects, "print_stats");
+            var layers = GetValue(printStats, "info");
+            var sdCard = GetValue(objects, "virtual_sdcard");
+            var display = GetValue(objects, "display_status");
+            var extruder = GetValue(objects, "extruder");
+            var bed = GetValue(objects, "heater_bed");
+            var idle = GetValue(objects, "idle_timeout");
+
+            var filename = GetString(printStats, "filename");
+            if (filename.Length == 0) filename = Path.GetFileName(GetString(sdCard, "file_path"));
+
+            var status = new LivePrinterStatus
+            {
+                IsConnected = true,
+                Filename = filename,
+                ProjectName = CleanProjectName(filename),
+                PrintDurationSec = GetNumber(printStats, "print_duration"),
+                ProgressPct = Math.Round(Math.Max(GetNumber(sdCard, "progress"), GetNumber(display, "progress")) * 100.0, 1),
+                CurrentLayer = (int)Math.Max(GetNumber(layers, "current_layer"), GetNumber(sdCard, "layer")),
+                TotalLayers = (int)Math.Max(GetNumber(layers, "total_layer"), GetNumber(sdCard, "layer_count")),
+                CurrentZ = Math.Round(GetNumber(printStats, "z_pos"), 2),
+                NozzleTemp = Math.Round(GetNumber(extruder, "temperature"), 1),
+                NozzleTarget = Math.Round(GetNumber(extruder, "target"), 1),
+                BedTemp = Math.Round(GetNumber(bed, "temperature"), 1),
+                BedTarget = Math.Round(GetNumber(bed, "target"), 1)
+            };
+
+            var isHeating = status.NozzleTarget > 0 || status.BedTarget > 0;
+            var isPreparing = GetString(idle, "state") == "Printing" ||
+                GetValue(sdCard, "is_active").ValueKind == JsonValueKind.True ||
+                (isHeating && filename.Length > 0);
+            (status.State, status.StateLabel) = GetString(printStats, "state").ToLowerInvariant() switch
+            {
+                "printing" => ("printing", "In Stampa"),
+                "paused" => ("paused", "In Pausa"),
+                "standby" when isPreparing => ("preparing", "In Preparazione / Riscaldamento"),
+                "complete" => ("completed", "Completata"),
+                "cancelled" => ("cancelled", "Annullata"),
+                "error" => ("error", "Errore"),
+                _ => ("ready", "Pronta")
+            };
+            status.IsPrinting = status.State is "printing" or "paused" or "preparing";
+
+            if (status.State == "preparing" && status.PrintDurationSec <= 0) status.PrintDurationSec = GetNumber(idle, "printing_time");
+            status.PrintDurationStr = FormatDuration(status.PrintDurationSec);
+
+            // The next print can use another file with the same name
+            if (!status.IsPrinting) ActiveFiles.Clear();
+            var file = status.IsPrinting ? GetActiveFile(ip, port, filename) : null;
+
+            var extrudedM = Math.Max(GetNumber(printStats, "filament_used"), 0.0) / 1000.0;
+            status.FilamentUsedM = Math.Round(extrudedM, 2);
+            status.FilamentUsedG = Math.Round(extrudedM * (file?.GramsPerMeter ?? PrintJob.DefaultGramsPerMeter), 1);
+            if (file != null) ApplyPlan(status, file, costPerKg);
+
+            // The display follows the time, when the slicer writes it in the file, and the card only the bytes that were read
+            var displayProgress = GetNumber(display, "progress");
+            if (status.PrintingFile.Length > 0) SetTimeLeft(status, displayProgress > 0 ? displayProgress : GetNumber(sdCard, "progress"));
             return status;
+        }
+
+        /// <summary>Adds the plan of the slicer for the whole file, next to what was extruded up to now.</summary>
+        private static void ApplyPlan(LivePrinterStatus status, PrintJob file, double costPerKg)
+        {
+            var plan = file.Copy();
+            SetUsage(plan, file.PlannedG, file.PlannedG / file.GramsPerMeter, costPerKg, LoadFeatureBreakdownCache());
+            status.Filaments = plan.Filaments;
+            status.IsMulticolor = plan.IsMulticolor;
+            status.FilamentChanges = plan.FilamentChanges;
+            status.Breakdown = plan.Breakdown;
+            status.Thumbnail = plan.Thumbnail;
+            status.TimeEstStr = plan.TimeEstStr;
+            if (status.TotalLayers == 0 && int.TryParse(plan.TotalLayers, out var plannedLayers)) status.TotalLayers = plannedLayers;
+        }
+
+        private static void SetTimeLeft(LivePrinterStatus status, double progress)
+        {
+            if (EstimateRemainingSec(progress, status.PrintDurationSec, ParseTimeStrToSeconds(status.TimeEstStr)) is not { } remainingSec) return;
+
+            status.RemainingSec = Math.Round(remainingSec);
+            status.RemainingStr = FormatDuration(remainingSec);
+            // Nobody knows when a paused print will go on
+            if (status.State == "printing") status.EndTimeStr = FormatEndTime(DateTime.Now, remainingSec);
+        }
+
+        /// <summary>
+        /// Time left of a print. The slicer tells (1 - progress) * its estimate, the pace up to now tells
+        /// elapsed * (1 - progress) / progress. The estimates miss even by half, while the pace means little at the
+        /// beginning: this is their average, where the pace weighs as much as the progress.
+        /// </summary>
+        private static double? EstimateRemainingSec(double progress, double elapsedSec, int? slicerSec)
+        {
+            var left = Math.Clamp(1.0 - progress, 0.0, 1.0);
+            if (left == 0.0) return 0.0;
+            if (slicerSec != null) return left * (elapsedSec + left * slicerSec.Value);
+            return progress >= ProgressToTellPace ? elapsedSec * left / progress : null;
+        }
+
+        /// <summary>"17:45" for today, then "domani alle 03:10" and "giovedì 24 alle 09:10".</summary>
+        private static string FormatEndTime(DateTime now, double remainingSec)
+        {
+            var end = now.AddSeconds(remainingSec);
+            var time = end.ToString("HH:mm", CultureInfo.InvariantCulture);
+            return (end.Date - now.Date).Days switch
+            {
+                0 => time,
+                1 => $"domani alle {time}",
+                _ => $"{end.ToString("dddd d", Italian)} alle {time}"
+            };
+        }
+
+        /// <summary>Details of the file being printed, null until they are read: the polls do not wait for them.</summary>
+        private static PrintJob? GetActiveFile(string ip, int port, string filename)
+        {
+            if (ActiveFiles.TryGetValue(filename, out var file)) return file;
+
+            if (filename.Length > 0 && ActiveFileRequests.TryAdd(filename, true))
+            {
+                // A failed reading is repeated by the next polls
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var details = await ReadFileDetailsAsync(ip, port, filename);
+                        if (details.DetailsVersion == DetailsVersion) ActiveFiles[filename] = details;
+                    }
+                    finally
+                    {
+                        ActiveFileRequests.TryRemove(filename, out _);
+                    }
+                });
+            }
+            return null;
         }
 
         public static List<PrintJob> LoadCachedHistory()
@@ -240,491 +201,485 @@ namespace SparkXPrintConsole
                 {
                     var json = File.ReadAllText(CacheFile);
                     var jobs = JsonSerializer.Deserialize<List<PrintJob>>(json);
-                    if (jobs != null) return jobs;
+                    if (jobs != null)
+                    {
+                        // Only once: a second conversion would start from the values rounded by the first one
+                        if (!json.Contains("\"details_version\"")) jobs.ForEach(CompleteOldDetails);
+                        return jobs;
+                    }
                 }
             }
             catch { }
             return new List<PrintJob>();
         }
 
+        /// <summary>
+        /// Brings up to date the details stored by the first versions. The plan of the slicer, that they did not
+        /// store, comes from the usage.
+        /// </summary>
+        private static void CompleteOldDetails(PrintJob job)
+        {
+            job.UsageRecorded = job.FilamentG > 0 || job.PrintDuration > 0 || job.EndTime != NotAvailable;
+            if (!job.HasDetails)
+            {
+                // Typical values were in the place of the ones that could not be read
+                job.Filaments = new List<FilamentColorInfo>();
+                job.FilamentName = job.FilamentType = job.Slicer = job.PrintProfile = job.PrinterProfile =
+                    job.NozzleDiameter = job.BedType = job.SupportType = job.IroningType = NotAvailable;
+                return;
+            }
+
+            if (job.Status == "completed") job.PlannedG = job.FilamentG;
+            if (job.FilamentG > 0 && job.FilamentMm > 0) job.GramsPerMeter = job.FilamentG / job.FilamentMm * 1000.0;
+
+            var isUsed = job.Filaments.Any(slot => slot.UsedG > 0);
+            foreach (var slot in job.Filaments) slot.PlannedG = isUsed ? slot.UsedG : slot.Pct;
+
+            job.Slicer = CleanSlicerName(job.Slicer);
+            job.LayerHeight = TrimZeros(job.LayerHeight);
+            job.FirstLayerHeight = TrimZeros(job.FirstLayerHeight);
+            job.FanSpeed = GcodeSettings.JoinSlotValues(job.FanSpeed, job.Filaments.Select(slot => slot.Index).ToList());
+        }
+
         public static void SaveCachedHistory(List<PrintJob> jobs)
         {
             try
             {
-                var json = JsonSerializer.Serialize(jobs, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(CacheFile, json);
+                SafeFile.WriteAllText(CacheFile, JsonSerializer.Serialize(jobs, new JsonSerializerOptions { WriteIndented = true }));
             }
             catch { }
         }
 
-        public static async Task<List<PrintJob>> SyncHistoryAsync(string ip, int port, double costPerKg)
+        /// <summary>
+        /// Reads the history again, newest first. A known job keeps its details: the file it printed
+        /// may have been deleted, or replaced by another one with the same name.
+        /// </summary>
+        public static async Task<List<PrintJob>> SyncHistoryAsync(
+            string ip, int port, double costPerKg, IEnumerable<PrintJob> knownJobs)
         {
-            var histUrl = $"http://{ip}:{port}/server/history/list?limit=250";
-            var histJson = await Http.GetStringAsync(histUrl);
-            using var histDoc = JsonDocument.Parse(histJson);
-            var jobsEl = histDoc.RootElement.GetProperty("result").GetProperty("jobs");
+            var baseUrl = $"http://{ip}:{port}";
+            var records = await FetchHistoryJobsAsync(baseUrl);
+            var runningJobId = await FindRunningJobIdAsync(baseUrl, records);
+            var resumedJobs = FindResumedJobs(records);
 
-            var filesUrl = $"http://{ip}:{port}/server/files/list?root=gcodes";
-            var filesJson = await Http.GetStringAsync(filesUrl);
-            using var filesDoc = JsonDocument.Parse(filesJson);
-            var filesEl = filesDoc.RootElement.GetProperty("result");
-
-            var fileMap = new Dictionary<string, (string path, long size)>(StringComparer.OrdinalIgnoreCase);
-            var baseMap = new Dictionary<string, (string path, long size)>(StringComparer.OrdinalIgnoreCase);
-
-            foreach (var f in filesEl.EnumerateArray())
+            var jobsWithDetails = knownJobs.Where(job => job.HasDetails).DistinctBy(job => job.JobId).ToDictionary(job => job.JobId);
+            PrintJob? FindKnownJob(JsonElement record)
             {
-                var p = f.GetProperty("path").GetString() ?? "";
-                var sz = f.TryGetProperty("size", out var sEl) ? sEl.GetInt64() : 0L;
-                fileMap[p] = (p, sz);
-                var b = Path.GetFileName(p);
-                if (!baseMap.ContainsKey(b)) baseMap[b] = (p, sz);
+                var isKnown = jobsWithDetails.TryGetValue(GetString(record, "job_id"), out var job) &&
+                    job.Filename == GetString(record, "filename") &&
+                    // The IDs start again when the printer is reset. A date that was unknown can be known now
+                    (job.Timestamp < FirstValidTime || Math.Abs(job.Timestamp - GetJobTimes(record).start) < 1.0);
+                return isKnown ? job : null;
             }
 
-            // Identify unique files to extract metadata for
-            var targetFiles = new Dictionary<string, (string path, long size)>();
-            foreach (var j in jobsEl.EnumerateArray())
+            var filesToRead = records
+                .Where(record => FindKnownJob(record)?.DetailsVersion != DetailsVersion)
+                .Select(record => GetString(record, "filename"))
+                .Where(filename => filename.Length > 0)
+                .ToHashSet();
+            var readFiles = await ReadFilesAsync(ip, port, filesToRead);
+
+            var breakdownCache = LoadFeatureBreakdownCache();
+            return records.Select(record =>
             {
-                var fname = j.TryGetProperty("filename", out var fEl) ? fEl.GetString() : null;
-                if (string.IsNullOrEmpty(fname) || targetFiles.ContainsKey(fname)) continue;
+                var known = FindKnownJob(record);
+                var read = readFiles.GetValueOrDefault(GetString(record, "filename"));
+                var isReadBetter = known?.DetailsVersion != DetailsVersion && read?.DetailsVersion == DetailsVersion;
 
-                if (fileMap.TryGetValue(fname, out var info) || baseMap.TryGetValue(fname, out info))
-                {
-                    targetFiles[fname] = info;
-                }
-            }
-
-            // Parallel extraction using Range requests
-            var metaCache = new ConcurrentDictionary<string, FileMetadata>();
-            var tasks = new List<Task>();
-            using var sem = new System.Threading.SemaphoreSlim(8);
-
-            foreach (var kvp in targetFiles)
-            {
-                tasks.Add(Task.Run(async () =>
-                {
-                    await sem.WaitAsync();
-                    try
-                    {
-                        var meta = await ExtractFileMetadataAsync(ip, port, kvp.Value.path, kvp.Value.size);
-                        metaCache[kvp.Key] = meta;
-                    }
-                    finally
-                    {
-                        sem.Release();
-                    }
-                }));
-            }
-            await Task.WhenAll(tasks);
-
-            var list = new List<PrintJob>();
-            foreach (var j in jobsEl.EnumerateArray())
-            {
-                var fname = j.TryGetProperty("filename", out var fEl) ? fEl.GetString() ?? "Unknown" : "Unknown";
-                var status = j.TryGetProperty("status", out var sEl) ? sEl.GetString() ?? "unknown" : "unknown";
-                var printDur = j.TryGetProperty("print_duration", out var pdEl) ? pdEl.GetDouble() : 0.0;
-                var totalDur = j.TryGetProperty("total_duration", out var tdEl) ? tdEl.GetDouble() : 0.0;
-                var filMm = j.TryGetProperty("filament_used", out var fuEl) ? fuEl.GetDouble() : 0.0;
-                var startTs = j.TryGetProperty("start_time", out var stEl) && stEl.ValueKind == JsonValueKind.Number ? stEl.GetDouble() : 0.0;
-                var endTs = j.TryGetProperty("end_time", out var etEl) && etEl.ValueKind == JsonValueKind.Number ? etEl.GetDouble() : 0.0;
-                var jobId = j.TryGetProperty("job_id", out var idEl) ? idEl.GetString() ?? "" : "";
-
-                metaCache.TryGetValue(fname, out var m);
-
-                var filM = filMm / 1000.0;
-                var density = m?.Density ?? 1.24;
-                var calcGrams = (filMm * Math.PI * Math.Pow(1.75 / 2.0, 2) / 1000.0) * density;
-                var actualGrams = (status == "completed" && m?.TotalFilamentGrams.HasValue == true)
-                    ? m.TotalFilamentGrams.Value
-                    : (calcGrams > 0 ? calcGrams : (m?.FilamentGEst ?? 0.0));
-
-                var costEur = (m?.TotalFilamentCost != null && status == "completed")
-                    ? m.TotalFilamentCost.Value
-                    : ((m?.FilamentCostEst != null && status == "completed")
-                        ? m.FilamentCostEst.Value
-                        : actualGrams * (costPerKg / 1000.0));
-
-                var filList = new List<FilamentColorInfo>();
-                var gramsList = m?.FilamentGramsList ?? new List<double>();
-                var metersList = m?.FilamentMetersList ?? new List<double>();
-                var costsList = m?.FilamentCostsList ?? new List<double>();
-                var colorsList = m?.FilamentColors ?? new List<string>();
-                var typesList = m?.FilamentTypes ?? new List<string>();
-                var namesList = m?.FilamentNames ?? new List<string>();
-
-                double totalG = actualGrams > 0 ? actualGrams : (m?.TotalFilamentGrams ?? (gramsList.Count > 0 ? gramsList.Sum() : 0.0));
-
-                int slotCount = Math.Max(gramsList.Count, Math.Max(colorsList.Count, 1));
-                for (int i = 0; i < slotCount; i++)
-                {
-                    double g = (i < gramsList.Count) ? gramsList[i] : (slotCount == 1 ? totalG : 0.0);
-                    if (slotCount > 1 && g <= 0.05) continue;
-
-                    double meters = (i < metersList.Count) ? metersList[i] : (totalG > 0 ? (g / totalG) * filM : filM);
-                    double cost = (i < costsList.Count) ? costsList[i] : g * (costPerKg / 1000.0);
-                    string hex = (i < colorsList.Count) ? colorsList[i] : (i == 0 ? "#10B981" : "#3B82F6");
-                    string type = (i < typesList.Count) ? typesList[i] : (m?.FilamentType ?? "PLA");
-                    string name = (i < namesList.Count) ? namesList[i] : (m?.FilamentName ?? "Standard");
-                    double pct = totalG > 0 ? (g / totalG) * 100.0 : 100.0;
-
-                    filList.Add(new FilamentColorInfo
-                    {
-                        Index = i,
-                        ColorHex = hex,
-                        Name = name,
-                        Type = type,
-                        UsedG = Math.Round(g, 2),
-                        UsedM = Math.Round(meters, 2),
-                        CostEur = Math.Round(cost, 2),
-                        Pct = Math.Round(pct, 1)
-                    });
-                }
-
-                if (filList.Count == 0)
-                {
-                    filList.Add(new FilamentColorInfo
-                    {
-                        Index = 0,
-                        ColorHex = colorsList.Count > 0 ? colorsList[0] : "#10B981",
-                        Name = m?.FilamentName ?? "Standard",
-                        Type = m?.FilamentType ?? "PLA",
-                        UsedG = Math.Round(totalG, 2),
-                        UsedM = Math.Round(filM, 2),
-                        CostEur = Math.Round(costEur, 2),
-                        Pct = 100.0
-                    });
-                }
-
-                PrintFeatureBreakdown? itemBreakdown = null;
-                if (m?.Breakdown != null)
-                {
-                    itemBreakdown = BuildBreakdownFromPercentages(
-                        m.Breakdown.ModelPct, m.Breakdown.SupportPct, m.Breakdown.PrimeTowerPct, m.Breakdown.BrimPct,
-                        actualGrams, costEur);
-                }
-                else
-                {
-                    var cache = LoadFeatureBreakdownCache();
-                    var key = Path.GetFileName(fname);
-                    if (cache.TryGetValue(key, out var cachedEntry))
-                    {
-                        itemBreakdown = BuildBreakdownFromPercentages(
-                            cachedEntry.ModelPct, cachedEntry.SupportPct, cachedEntry.PrimeTowerPct, cachedEntry.BrimPct,
-                            actualGrams, costEur);
-                    }
-                    else if (m?.EnableSupport == "0" && m?.EnablePrimeTower != "1" && (m?.BrimType == "no_brim" || m?.BrimWidth == "0" || string.IsNullOrEmpty(m?.BrimWidth)))
-                    {
-                        itemBreakdown = BuildBreakdownFromPercentages(100.0, 0.0, 0.0, 0.0, actualGrams, costEur);
-                    }
-                }
-
-                var startDt = startTs > 0 ? DateTimeOffset.FromUnixTimeSeconds((long)startTs).ToLocalTime() : (DateTimeOffset?)null;
-                var endDt = endTs > 0 ? DateTimeOffset.FromUnixTimeSeconds((long)endTs).ToLocalTime() : (DateTimeOffset?)null;
-
-                var estSec = ParseTimeStrToSeconds(m?.TimeEst);
-                string deltaStr = "";
-                double? deltaPct = null;
-                if (status == "completed" && estSec.HasValue && printDur > 10)
-                {
-                    var diffSec = printDur - estSec.Value;
-                    var pct = (diffSec / estSec.Value) * 100.0;
-                    deltaPct = pct;
-                    deltaStr = pct < 0 ? $"-{Math.Abs(pct):F1}%" : $"+{pct:F1}%";
-                }
-
-                var supEnabled = m?.EnableSupport == "1";
-                var supType = m?.SupportType ?? "Normale";
-                var supLabel = supType.Contains("tree", StringComparison.OrdinalIgnoreCase) ? "Tree" : (supEnabled ? "Standard" : "Nessuno");
-
-                var item = new PrintJob
-                {
-                    JobId = jobId,
-                    Filename = fname,
-                    ProjectName = CleanProjectName(fname),
-                    Status = status,
-                    StatusLabel = status == "completed" ? "Completata" : (status == "cancelled" ? "Interrotta" : status),
-                    StartTime = startDt?.ToString("yyyy-MM-dd HH:mm") ?? "N/D",
-                    EndTime = endDt?.ToString("yyyy-MM-dd HH:mm") ?? "N/D",
-                    Timestamp = startTs,
-                    PrintDuration = printDur,
-                    PrintDurationStr = FormatDuration(printDur),
-                    TotalDuration = totalDur,
-                    TotalDurationStr = FormatDuration(totalDur),
-                    TimeEstStr = m?.TimeEst ?? "N/D",
-                    DeltaStr = deltaStr,
-                    DeltaPct = deltaPct,
-                    FilamentMm = Math.Round(filMm, 1),
-                    FilamentM = Math.Round(filM, 2),
-                    FilamentG = Math.Round(actualGrams, 1),
-                    FilamentCostEur = Math.Round(costEur, 2),
-                    FilamentType = filList.Count > 1 ? string.Join(", ", filList.Select(f => f.Type).Distinct()) : (m?.FilamentType ?? "PLA"),
-                    FilamentName = filList.Count > 1 ? $"{filList.Count} Colori ({string.Join(", ", filList.Select(f => f.Name))})" : (m?.FilamentName ?? "Standard"),
-                    Filaments = filList,
-                    IsMulticolor = filList.Count > 1,
-                    FilamentChanges = m?.TotalFilamentChanges ?? 0,
-                    Breakdown = itemBreakdown,
-                    Thumbnail = m?.Thumbnail,
-                    Slicer = m?.Slicer ?? "Creality Print",
-                    TotalLayers = m?.TotalLayers?.ToString() ?? "N/D",
-                    MaxZ = m?.MaxZ?.ToString("F1") ?? "N/D",
-                    NozzleTemp = m?.NozzleTemp ?? "N/D",
-                    FirstLayerNozzleTemp = m?.FirstLayerNozzleTemp ?? "N/D",
-                    BedTemp = m?.BedTemp ?? "N/D",
-                    FirstLayerBedTemp = m?.FirstLayerBedTemp ?? "N/D",
-                    PrintProfile = m?.PrintSettingsId ?? "Standard",
-                    PrinterProfile = m?.PrinterSettingsId ?? "SparkX i7",
-                    NozzleDiameter = m?.NozzleDiameter ?? "0.4",
-                    LayerHeight = m?.LayerHeight ?? "N/D",
-                    FirstLayerHeight = m?.FirstLayerHeight ?? "N/D",
-                    InfillDensity = m?.InfillDensity ?? "N/D",
-                    InfillPattern = m?.InfillPattern ?? "N/D",
-                    WallLoops = m?.WallLoops ?? "N/D",
-                    SupportsEnabled = supEnabled,
-                    SupportLabel = supLabel,
-                    SupportType = supType,
-                    BedType = m?.CurrBedType ?? "PEI Plate",
-                    HasIroning = !string.IsNullOrEmpty(m?.IroningType) && m.IroningType != "no ironing" && m.IroningType != "none",
-                    IroningType = m?.IroningType ?? "no ironing",
-                    BrimType = m?.BrimType ?? "N/D",
-                    BrimWidth = m?.BrimWidth ?? "N/D",
-                    OuterWallSpeed = m?.OuterWallSpeed ?? "N/D",
-                    InnerWallSpeed = m?.InnerWallSpeed ?? "N/D",
-                    InfillSpeed = m?.InfillSpeed ?? "N/D",
-                    TravelSpeed = m?.TravelSpeed ?? "N/D",
-                    FanSpeed = m?.FanMaxSpeed ?? "N/D",
-                    SeamPosition = m?.SeamPosition ?? "N/D",
-                    FileSizeMb = m?.FileSize > 0 ? (m.FileSize / (1024.0 * 1024.0)).ToString("F2") : "N/D"
-                };
-                list.Add(item);
-            }
-
-            SaveCachedHistory(list);
-            return list;
+                var job = ((isReadBetter ? read : known ?? read) ?? new PrintJob()).Copy();
+                ApplyRecord(job, record, runningJobId, resumedJobs, costPerKg, breakdownCache);
+                return job;
+            }).ToList();
         }
 
-        private static async Task<FileMetadata> ExtractFileMetadataAsync(string ip, int port, string relPath, long knownSize)
+        /// <summary>Reads the whole print history page by page, newest first.</summary>
+        private static async Task<List<JsonElement>> FetchHistoryJobsAsync(string baseUrl)
         {
-            var meta = new FileMetadata { FileSize = knownSize };
-            var url = $"http://{ip}:{port}/server/files/gcodes/{Uri.EscapeDataString(relPath)}";
-
-            try
+            var jobs = new List<JsonElement>();
+            var seenIds = new HashSet<string>();
+            var start = 0;
+            while (true)
             {
-                using var reqHead = new HttpRequestMessage(HttpMethod.Get, url);
-                reqHead.Headers.Range = new RangeHeaderValue(0, 46080);
-                using var respHead = await Http.SendAsync(reqHead);
-                var headStr = await respHead.Content.ReadAsStringAsync();
+                var json = await GetStringAsync($"{baseUrl}/server/history/list?limit={HistoryPageSize}&start={start}", ReadTimeout);
+                using var doc = JsonDocument.Parse(json);
+                var page = doc.RootElement.GetProperty("result").GetProperty("jobs");
 
-                if (respHead.Content.Headers.ContentRange?.Length.HasValue == true)
-                {
-                    meta.FileSize = respHead.Content.Headers.ContentRange.Length.Value;
-                }
+                // A print that starts meanwhile shifts the pages, so records can come back twice
+                var newJobs = page.EnumerateArray()
+                    .Where(j => seenIds.Add(GetString(j, "job_id")))
+                    .Select(j => j.Clone())
+                    .ToList();
+                if (newJobs.Count == 0) return jobs;
 
-                // Thumbnail regex
-                var thumbMatch = Regex.Matches(headStr, @";\s*thumbnail begin\s+(\d+x\d+)\s+(\d+)\s*\n((?:;[^\n]*\n)+?);\s*thumbnail end");
-                if (thumbMatch.Count > 0)
-                {
-                    Match? best = null;
-                    int maxRes = 0;
-                    foreach (Match tm in thumbMatch)
-                    {
-                        var resStr = tm.Groups[1].Value.Split('x')[0];
-                        if (int.TryParse(resStr, out var r) && r > maxRes)
-                        {
-                            maxRes = r;
-                            best = tm;
-                        }
-                    }
-                    if (best != null)
-                    {
-                        var raw = Regex.Replace(best.Groups[3].Value, @"[\s;]", "");
-                        meta.Thumbnail = $"data:image/png;base64,{raw}";
-                    }
-                }
-
-                var sm = Regex.Match(headStr, @";\s*generated by\s+([^\n]+)");
-                if (sm.Success) meta.Slicer = sm.Groups[1].Value.Trim();
-
-                var lm = Regex.Match(headStr, @";\s*total layer number:\s*(\d+)");
-                if (lm.Success && int.TryParse(lm.Groups[1].Value, out var lCount)) meta.TotalLayers = lCount;
-
-                var zm = Regex.Match(headStr, @";\s*max_z_height:\s*([\d\.]+)");
-                if (zm.Success && double.TryParse(zm.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out var mz)) meta.MaxZ = mz;
-
-                var dm = Regex.Match(headStr, @";\s*filament_density:\s*([\d\.]+)");
-                if (dm.Success && double.TryParse(dm.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture, out var dens)) meta.Density = dens;
+                jobs.AddRange(newJobs);
+                start += page.GetArrayLength();
             }
-            catch { }
-
-            // Footer range
-            if (meta.FileSize > 0)
-            {
-                try
-                {
-                    var startByte = Math.Max(0, meta.FileSize - 163840);
-                    using var reqTail = new HttpRequestMessage(HttpMethod.Get, url);
-                    reqTail.Headers.Range = new RangeHeaderValue(startByte, meta.FileSize);
-                    using var respTail = await Http.SendAsync(reqTail);
-                    var tailStr = await respTail.Content.ReadAsStringAsync();
-
-                    using var reader = new StringReader(tailStr);
-                    string? line;
-                    while ((line = reader.ReadLine()) != null)
-                    {
-                        line = line.Trim();
-                        if (!line.StartsWith(";") || !line.Contains('=')) continue;
-
-                        var parts = line.TrimStart(';').Split('=', 2);
-                        var k = parts[0].Trim();
-                        var v = parts[1].Trim().Trim('\"');
-
-                        if (k == "total filament used [g]")
-                        {
-                            var s = v.Split(',')[0].Trim();
-                            if (double.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out var g))
-                            {
-                                meta.TotalFilamentGrams = g;
-                                if (meta.FilamentGEst == null || meta.FilamentGEst == 0) meta.FilamentGEst = g;
-                            }
-                        }
-                        else if (k == "filament used [g]")
-                        {
-                            var items = v.Split(',');
-                            var list = new List<double>();
-                            foreach (var item in items)
-                            {
-                                if (double.TryParse(item.Trim(), System.Globalization.CultureInfo.InvariantCulture, out var val))
-                                    list.Add(val);
-                            }
-                            if (list.Count > 0)
-                            {
-                                meta.FilamentGramsList = list;
-                                if (meta.FilamentGEst == null || meta.FilamentGEst == 0) meta.FilamentGEst = list[0];
-                            }
-                        }
-                        else if (k == "filament used [mm]")
-                        {
-                            var items = v.Split(',');
-                            var list = new List<double>();
-                            foreach (var item in items)
-                            {
-                                if (double.TryParse(item.Trim(), System.Globalization.CultureInfo.InvariantCulture, out var val))
-                                    list.Add(val / 1000.0);
-                            }
-                            if (list.Count > 0) meta.FilamentMetersList = list;
-                        }
-                        else if (k == "total filament cost")
-                        {
-                            var s = v.Split(',')[0].Trim();
-                            if (double.TryParse(s, System.Globalization.CultureInfo.InvariantCulture, out var c))
-                            {
-                                meta.TotalFilamentCost = c;
-                                if (meta.FilamentCostEst == null || meta.FilamentCostEst == 0) meta.FilamentCostEst = c;
-                            }
-                        }
-                        else if (k == "filament cost")
-                        {
-                            var items = v.Split(',');
-                            var list = new List<double>();
-                            foreach (var item in items)
-                            {
-                                if (double.TryParse(item.Trim(), System.Globalization.CultureInfo.InvariantCulture, out var val))
-                                    list.Add(val);
-                            }
-                            if (list.Count > 0)
-                            {
-                                meta.FilamentCostsList = list;
-                                if (meta.FilamentCostEst == null || meta.FilamentCostEst == 0) meta.FilamentCostEst = list[0];
-                            }
-                        }
-                        else if (k == "total filament change")
-                        {
-                            if (int.TryParse(v.Trim(), out var ch)) meta.TotalFilamentChanges = ch;
-                        }
-                        else if (k is "filament_colour" or "default_filament_colour")
-                        {
-                            if (meta.FilamentColors.Count == 0 || k == "filament_colour")
-                            {
-                                var cols = v.Split(new[] { ';', ',' }, StringSplitOptions.RemoveEmptyEntries);
-                                meta.FilamentColors = cols.Select(c => c.Trim().Trim('\"')).Where(c => c.StartsWith("#") || c.Length >= 4).ToList();
-                            }
-                        }
-                        else if (k == "filament_settings_id")
-                        {
-                            var names = v.Split(';');
-                            meta.FilamentNames = names.Select(n => n.Trim().Trim('\"')).Where(n => !string.IsNullOrEmpty(n)).ToList();
-                            if (meta.FilamentNames.Count > 0) meta.FilamentName = meta.FilamentNames[0];
-                        }
-                        else if (k == "filament_type")
-                        {
-                            var types = v.Split(';');
-                            meta.FilamentTypes = types.Select(t => t.Trim().Trim('\"')).Where(t => !string.IsNullOrEmpty(t)).ToList();
-                            if (meta.FilamentTypes.Count > 0) meta.FilamentType = meta.FilamentTypes[0];
-                        }
-                        else if (k == "enable_prime_tower")
-                        {
-                            meta.EnablePrimeTower = v.Trim();
-                        }
-                        else if (k.Contains("estimated printing time", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(meta.TimeEst))
-                        {
-                            meta.TimeEst = v;
-                        }
-                        else if (k == "print_settings_id") meta.PrintSettingsId = v;
-                        else if (k == "printer_settings_id") meta.PrinterSettingsId = v;
-                        else if (k == "nozzle_diameter") meta.NozzleDiameter = v.Split(',')[0].Trim();
-                        else if (k == "layer_height") meta.LayerHeight = v.Split(',')[0].Trim();
-                        else if (k == "first_layer_height") meta.FirstLayerHeight = v.Split(',')[0].Trim();
-                        else if (k == "sparse_infill_density") meta.InfillDensity = v;
-                        else if (k == "sparse_infill_pattern") meta.InfillPattern = v;
-                        else if (k == "wall_loops") meta.WallLoops = v;
-                        else if (k == "enable_support") meta.EnableSupport = v;
-                        else if (k == "support_type") meta.SupportType = v;
-                        else if (k == "curr_bed_type") meta.CurrBedType = v;
-                        else if (k == "ironing_type") meta.IroningType = v;
-                        else if (k == "brim_type") meta.BrimType = v;
-                        else if (k == "brim_width") meta.BrimWidth = v;
-                        else if (k == "outer_wall_speed") meta.OuterWallSpeed = v;
-                        else if (k == "inner_wall_speed") meta.InnerWallSpeed = v;
-                        else if (k == "sparse_infill_speed") meta.InfillSpeed = v;
-                        else if (k == "travel_speed") meta.TravelSpeed = v;
-                        else if (k == "fan_max_speed") meta.FanMaxSpeed = v;
-                        else if (k == "seam_position") meta.SeamPosition = v;
-                        else if (k == "nozzle_temperature") meta.NozzleTemp = v.Split(',')[0].Trim();
-                        else if (k is "first_layer_temperature" or "nozzle_temperature_initial_layer") meta.FirstLayerNozzleTemp = v.Split(',')[0].Trim();
-                        else if (k is "bed_temperature" or "textured_plate_temp") meta.BedTemp = v.Split(',')[0].Trim();
-                        else if (k is "first_layer_bed_temperature" or "textured_plate_temp_initial_layer") meta.FirstLayerBedTemp = v.Split(',')[0].Trim();
-                    }
-                }
-                catch { }
-            }
-
-            return meta;
         }
 
-        public static async Task<bool> StartReprintAsync(string ip, int port, string filename)
+        /// <summary>ID of the job being printed: records left "in_progress" by a power cut do not count.</summary>
+        private static async Task<string?> FindRunningJobIdAsync(string baseUrl, List<JsonElement> jobs)
         {
+            if (jobs.Count == 0) return null;
+
+            // The IDs always grow, while the clock of the printer can be wrong until it reaches the network
+            var latest = jobs.MaxBy(j => long.TryParse(GetString(j, "job_id"), NumberStyles.HexNumber, null, out var number) ? number : 0);
+            if (GetString(latest, "status") != "in_progress") return null;
+
+            var latestId = GetString(latest, "job_id");
             try
             {
-                var url = $"http://{ip}:{port}/printer/print/start";
-                var payload = JsonSerializer.Serialize(new { filename });
-                using var content = new StringContent(payload, Encoding.UTF8, "application/json");
-                var res = await Http.PostAsync(url, content);
-                return res.IsSuccessStatusCode;
+                var json = await GetStringAsync($"{baseUrl}/printer/objects/query?print_stats", LiveTimeout);
+                using var doc = JsonDocument.Parse(json);
+                var printStats = doc.RootElement.GetProperty("result").GetProperty("status").GetProperty("print_stats");
+                if (GetString(printStats, "state") is not ("printing" or "paused")) return null;
+
+                var activeFile = Path.GetFileName(GetString(printStats, "filename"));
+                var latestFile = Path.GetFileName(GetString(latest, "filename"));
+                return activeFile.Length == 0 || activeFile == latestFile ? latestId : null;
             }
             catch
             {
-                return false;
+                return latestId;
             }
+        }
+
+        /// <summary>Reads the details of the files, leaving out those that are no longer on the printer.</summary>
+        private static async Task<IReadOnlyDictionary<string, PrintJob>> ReadFilesAsync(string ip, int port, HashSet<string> filenames)
+        {
+            var details = new ConcurrentDictionary<string, PrintJob>();
+            if (filenames.Count == 0) return details;
+
+            var json = await GetStringAsync($"http://{ip}:{port}/server/files/list?root=gcodes", ReadTimeout);
+            using var doc = JsonDocument.Parse(json);
+            var paths = doc.RootElement.GetProperty("result").EnumerateArray().Select(file => GetString(file, "path")).ToHashSet();
+            var pathsByName = paths.DistinctBy(path => Path.GetFileName(path)).ToDictionary(path => Path.GetFileName(path));
+
+            var options = new ParallelOptions { MaxDegreeOfParallelism = ParallelFileReads };
+            await Parallel.ForEachAsync(filenames, options, async (filename, _) =>
+            {
+                // A file moved to another folder is still known by its name
+                var path = paths.Contains(filename) ? filename : pathsByName.GetValueOrDefault(Path.GetFileName(filename));
+                if (path != null) details[filename] = await ReadFileDetailsAsync(ip, port, path);
+            });
+            return details;
+        }
+
+        /// <summary>Reads only the head and the tail of a G-Code. What a failed reading misses is "N/D".</summary>
+        private static async Task<PrintJob> ReadFileDetailsAsync(string ip, int port, string path)
+        {
+            var url = GetFileUrl(ip, port, path);
+            var details = new PrintJob();
+            try
+            {
+                var (head, size) = await ReadRangeAsync(url, 0, HeadBytes - 1);
+                DescribeHead(details, head, size);
+
+                var (tail, _) = await ReadRangeAsync(url, Math.Max(0, size - TailBytes), size);
+                DescribeTail(details, new GcodeSettings(tail));
+                details.DetailsVersion = DetailsVersion;
+            }
+            catch (Exception ex) when (ex is HttpRequestException or OperationCanceledException or IOException) { }
+            return details;
+        }
+
+        private static void DescribeHead(PrintJob details, string head, long size)
+        {
+            details.FileSizeMb = FormatMegabytes(size);
+
+            var thumbnail = Regex.Matches(head, @";\s*thumbnail begin\s+(\d+)x\d+\s+\d+\s*\n((?:;[^\n]*\n)+?);\s*thumbnail end")
+                .MaxBy(match => int.Parse(match.Groups[1].Value));
+            if (thumbnail != null)
+            {
+                details.Thumbnail = "data:image/png;base64," + Regex.Replace(thumbnail.Groups[2].Value, "[^A-Za-z0-9+/=]", "");
+            }
+
+            var slicer = Regex.Match(head, @";\s*generated by\s+([^\n]+)");
+            if (slicer.Success) details.Slicer = CleanSlicerName(slicer.Groups[1].Value);
+
+            var layers = Regex.Match(head, @";\s*total layer number:\s*(\d+)");
+            if (layers.Success) details.TotalLayers = layers.Groups[1].Value;
+
+            var maxZ = Regex.Match(head, @";\s*max_z_height:\s*([\d.]+)");
+            if (maxZ.Success) details.MaxZ = TrimZeros(maxZ.Groups[1].Value);
+        }
+
+        private static void DescribeTail(PrintJob details, GcodeSettings settings)
+        {
+            DescribeFilaments(details, settings);
+            var slots = details.Filaments.Select(slot => slot.Index).ToList();
+
+            details.TimeEstStr = settings.Get("estimated printing time (normal mode)", "estimated printing time (silent mode)");
+            details.PrintProfile = settings.Get("print_settings_id");
+            details.PrinterProfile = settings.Get("printer_settings_id");
+            details.NozzleDiameter = settings.GetForSlots(new[] { 0 }, "nozzle_diameter");
+            details.LayerHeight = TrimZeros(settings.Get("layer_height"));
+            details.FirstLayerHeight = TrimZeros(settings.Get("first_layer_height", "initial_layer_print_height"));
+            details.InfillDensity = settings.Get("sparse_infill_density");
+            details.InfillPattern = settings.Get("sparse_infill_pattern");
+            details.WallLoops = settings.Get("wall_loops");
+            details.OuterWallSpeed = settings.Get("outer_wall_speed");
+            details.InnerWallSpeed = settings.Get("inner_wall_speed");
+            details.InfillSpeed = settings.Get("sparse_infill_speed");
+            details.TravelSpeed = settings.Get("travel_speed");
+            details.SeamPosition = settings.Get("seam_position");
+            details.FanSpeed = settings.GetForSlots(slots, "fan_max_speed");
+            details.NozzleTemp = settings.GetForSlots(slots, "nozzle_temperature");
+            details.FirstLayerNozzleTemp = settings.GetForSlots(slots, "nozzle_temperature_initial_layer", "first_layer_temperature");
+
+            details.BedType = settings.Get("curr_bed_type");
+            var plate = GetPlateSetting(details.BedType);
+            details.BedTemp = settings.GetForSlots(slots, plate, "bed_temperature");
+            details.FirstLayerBedTemp = settings.GetForSlots(slots, $"{plate}_initial_layer", "first_layer_bed_temperature");
+
+            details.IroningType = settings.Get("ironing_type");
+            details.HasIroning = details.IroningType is not (NotAvailable or "no ironing" or "none");
+            details.BrimType = settings.Get("brim_type");
+            details.BrimWidth = settings.Get("brim_width");
+
+            var enableSupport = settings.Get("enable_support");
+            details.SupportsEnabled = enableSupport == "1";
+            details.SupportType = settings.Get("support_type");
+            details.SupportLabel = enableSupport switch
+            {
+                NotAvailable => NotAvailable,
+                "1" => details.SupportType.Contains("tree", StringComparison.OrdinalIgnoreCase) ? "Tree" : "Standard",
+                _ => "Nessuno"
+            };
+
+            // These files need no analysis: there is nothing but the model
+            var hasNoBrim = details.BrimType == "no_brim" || details.BrimWidth is "0" or NotAvailable;
+            if (enableSupport == "0" && hasNoBrim && settings.Get("enable_prime_tower") != "1")
+            {
+                details.Breakdown = new PrintFeatureBreakdown { ModelPct = 100.0 };
+            }
+        }
+
+        private static void DescribeFilaments(PrintJob details, GcodeSettings settings)
+        {
+            var grams = settings.GetNumbers("filament used [g]");
+            var meters = settings.GetNumbers("filament used [mm]").Sum() / 1000.0;
+            var types = settings.GetList("filament_type");
+            var names = settings.GetList("filament_settings_id");
+            var colors = settings.GetList("filament_colour", "default_filament_colour");
+
+            // A single-color print can use any slot, not only the first
+            var slots = Enumerable.Range(0, grams.Count).Where(slot => grams[slot] > 0.05).ToList();
+            if (slots.Count == 0 && types.Count == 1) slots.Add(0);
+
+            static string GetText(List<string> texts, int slot, string fallback) =>
+                texts.ElementAtOrDefault(slot) is { Length: > 0 } text ? text : fallback;
+
+            details.Filaments = slots.Select(slot => new FilamentColorInfo
+            {
+                Index = slot,
+                ColorHex = GetText(colors, slot, FilamentColorInfo.UnknownColor),
+                Name = GetText(names, slot, NotAvailable),
+                Type = GetText(types, slot, NotAvailable),
+                PlannedG = grams.ElementAtOrDefault(slot)
+            }).ToList();
+            details.IsMulticolor = slots.Count > 1;
+            if (slots.Count > 0)
+            {
+                var slotNames = string.Join(", ", details.Filaments.Select(slot => slot.Name));
+                details.FilamentName = details.IsMulticolor ? $"{slots.Count} Colori ({slotNames})" : slotNames;
+                details.FilamentType = string.Join(", ", details.Filaments.Select(slot => slot.Type).Distinct());
+            }
+
+            var totalG = settings.GetNumbers("total filament used [g]").FirstOrDefault();
+            details.PlannedG = totalG > 0 ? totalG : grams.Sum();
+            if (grams.Sum() > 0 && meters > 0) details.GramsPerMeter = grams.Sum() / meters;
+            details.FilamentChanges = (int)settings.GetNumbers("total filament change").FirstOrDefault();
+
+            var costs = settings.GetNumbers("total filament cost");
+            if (costs.Count == 0) costs = settings.GetNumbers("filament cost");
+            details.SlicerCostEur = costs.Count > 0 ? Math.Round(costs.Sum(), 2) : null;
+        }
+
+        /// <summary>Name of the setting with the temperature of the plate in use.</summary>
+        private static string GetPlateSetting(string bedType) => bedType switch
+        {
+            NotAvailable or "Textured PEI Plate" => "textured_plate_temp",
+            "High Temp Plate" => "hot_plate_temp",
+            "Engineering Plate" => "eng_plate_temp",
+            _ => bedType.ToLowerInvariant().Replace(' ', '_') + "_temp"
+        };
+
+        /// <summary>
+        /// Start and end of a job, 0 when unknown. A print can start before the printer knows the time: its start then
+        /// comes from the end.
+        /// </summary>
+        private static (double start, double end) GetJobTimes(JsonElement record)
+        {
+            var start = GetNumber(record, "start_time");
+            var end = GetNumber(record, "end_time");
+            if (end < FirstValidTime) end = 0;
+            if (start < FirstValidTime) start = end > 0 ? end - GetNumber(record, "total_duration") : 0;
+            return (start, end);
+        }
+
+        /// <summary>
+        /// Prints resumed after a power cut or a shutdown: ID of the interrupted job by ID of the one that continues it.
+        /// The printer opens a new record, whose time and filament include those of the interrupted job. What gives it
+        /// away is a duration longer than the time between its start and its end.
+        /// </summary>
+        private static Dictionary<string, string> FindResumedJobs(List<JsonElement> records)
+        {
+            var resumedJobs = new Dictionary<string, string>();
+            var nextStart = 0.0;
+            foreach (var (record, previous) in records.Zip(records.Skip(1)))
+            {
+                var (start, end) = GetJobTimes(record);
+                // A job that was never closed was over when the next one started
+                if (end == 0) end = nextStart;
+                nextStart = start;
+
+                var isTooLong = start > 0 && end > start && GetNumber(record, "total_duration") > end - start + ResumeToleranceSec;
+                var isSameFile = GetString(record, "filename") == GetString(previous, "filename");
+                if (isTooLong && isSameFile && GetString(previous, "status") != "completed")
+                {
+                    resumedJobs[GetString(record, "job_id")] = GetString(previous, "job_id");
+                }
+            }
+            return resumedJobs;
+        }
+
+        /// <summary>Completes the details of a file with what the history tells about one of its prints.</summary>
+        private static void ApplyRecord(
+            PrintJob job, JsonElement record, string? runningJobId, Dictionary<string, string> resumedJobs,
+            double costPerKg, Dictionary<string, FeatureBreakdownPercentCache> breakdownCache)
+        {
+            var (startTime, endTime) = GetJobTimes(record);
+
+            job.JobId = GetString(record, "job_id");
+            job.Resumes = resumedJobs.GetValueOrDefault(job.JobId);
+            job.ResumedBy = resumedJobs.FirstOrDefault(pair => pair.Value == job.JobId).Key;
+            // The time and the filament of a job continued by another one are counted there
+            double GetUsage(string name) => job.ResumedBy == null ? GetNumber(record, name) : 0;
+
+            job.Filename = GetString(record, "filename");
+            job.FileExists = GetValue(record, "exists").ValueKind != JsonValueKind.False;
+            job.ProjectName = job.Filename.Length > 0 ? CleanProjectName(job.Filename) : "File sconosciuto";
+            job.Status = GetString(record, "status");
+            if (job.Status == "in_progress" && job.JobId != runningJobId) job.Status = "interrupted";
+            job.StatusLabel = GetStatusLabel(job.Status);
+            job.StartTime = FormatTimestamp(startTime);
+            job.EndTime = FormatTimestamp(endTime);
+            job.Timestamp = startTime;
+            job.PrintDuration = GetUsage("print_duration");
+            job.PrintDurationStr = FormatDuration(job.PrintDuration);
+            job.TotalDuration = GetUsage("total_duration");
+            job.TotalDurationStr = FormatDuration(job.TotalDuration);
+
+            job.DeltaPct = null;
+            job.DeltaStr = "";
+            if (job.Status == "completed" && job.PrintDuration > 10 && ParseTimeStrToSeconds(job.TimeEstStr) is { } estimatedSec)
+            {
+                var delta = (job.PrintDuration - estimatedSec) / estimatedSec * 100.0;
+                job.DeltaPct = delta;
+                job.DeltaStr = (delta < 0 ? "-" : "+") + Math.Abs(delta).ToString("F1", CultureInfo.InvariantCulture) + "%";
+            }
+
+            // A print stopped before the first extrusion can log only its initial retraction
+            var extrudedMm = Math.Max(GetUsage("filament_used"), 0.0);
+            job.FilamentMm = Math.Round(extrudedMm, 1);
+            job.FilamentM = Math.Round(extrudedMm / 1000.0, 2);
+            // Completed prints follow the slicer weight, the others only what was really extruded
+            var followsPlan = job.Status == "completed" && job.PlannedG > 0;
+            var usedG = followsPlan ? job.PlannedG : extrudedMm / 1000.0 * job.GramsPerMeter;
+            SetUsage(job, usedG, extrudedMm / 1000.0, costPerKg, breakdownCache);
+            // A record without end time was never closed: its zeros are missing data, not real values
+            job.UsageRecorded = job.FilamentG > 0 || job.PrintDuration > 0 || GetUsage("end_time") > 0;
+        }
+
+        /// <summary>
+        /// Sets weight and cost of a job, split among slots and features in the proportions of the whole file:
+        /// an interrupted job consumed only a share of it.
+        /// </summary>
+        private static void SetUsage(
+            PrintJob job, double usedG, double usedM, double costPerKg,
+            Dictionary<string, FeatureBreakdownPercentCache> breakdownCache)
+        {
+            job.FilamentG = Math.Round(usedG, 2);
+            job.FilamentCostEur = Math.Round(job.FilamentG * costPerKg / 1000.0, 2);
+
+            // New objects: the copies of a job share the old ones
+            var plannedG = job.Filaments.Sum(slot => slot.PlannedG);
+            job.Filaments = job.Filaments.Select(slot =>
+            {
+                var share = plannedG > 0 ? slot.PlannedG / plannedG : 1.0 / job.Filaments.Count;
+                return new FilamentColorInfo
+                {
+                    Index = slot.Index,
+                    ColorHex = slot.ColorHex,
+                    Name = slot.Name,
+                    Type = slot.Type,
+                    PlannedG = slot.PlannedG,
+                    UsedG = Math.Round(job.FilamentG * share, 2),
+                    UsedM = Math.Round(usedM * share, 2),
+                    CostEur = Math.Round(job.FilamentG * share * costPerKg / 1000.0, 2),
+                    Pct = Math.Round(share * 100.0, 1)
+                };
+            }).ToList();
+
+            var percentages = FindCachedBreakdown(job, breakdownCache);
+            if (percentages == null && job.Breakdown != null)
+            {
+                percentages = new FeatureBreakdownPercentCache
+                {
+                    ModelPct = job.Breakdown.ModelPct,
+                    SupportPct = job.Breakdown.SupportPct,
+                    PrimeTowerPct = job.Breakdown.PrimeTowerPct,
+                    BrimPct = job.Breakdown.BrimPct
+                };
+            }
+            job.Breakdown = percentages == null ? null : BuildBreakdown(percentages, job.FilamentG, costPerKg);
+        }
+
+        private static string GetStatusLabel(string status) => status switch
+        {
+            "completed" => "Completata",
+            "cancelled" => "Annullata",
+            "in_progress" => "In corso",
+            "interrupted" => "Interrotta",
+            "error" => "Errore",
+            "klippy_shutdown" => "Arresto Klipper",
+            "klippy_disconnect" => "Disconnessa",
+            "server_exit" => "Interrotta",
+            "" => "Sconosciuto",
+            _ => char.ToUpperInvariant(status[0]) + status[1..].Replace('_', ' ')
+        };
+
+        /// <summary>Prints a file of the printer again. Fails when the printer refuses it.</summary>
+        public static async Task StartReprintAsync(string ip, int port, string filename)
+        {
+            using var limit = new CancellationTokenSource(PrintStartTimeout);
+            using var content = new StringContent(JsonSerializer.Serialize(new { filename }), Encoding.UTF8, "application/json");
+            using var response = await Http.PostAsync($"http://{ip}:{port}/printer/print/start", content, limit.Token);
+            response.EnsureSuccessStatusCode();
         }
 
         public static async Task DownloadGcodeAsync(string ip, int port, string filename, string targetLocalPath)
         {
-            var url = $"http://{ip}:{port}/server/files/gcodes/{Uri.EscapeDataString(filename)}";
-            using var stream = await Http.GetStreamAsync(url);
-            using var fileStream = File.Create(targetLocalPath);
-            await stream.CopyToAsync(fileStream);
+            // An interrupted download must not look like a complete file
+            var partialPath = targetLocalPath + ".part";
+            try
+            {
+                using var limit = new CancellationTokenSource(WholeFileTimeout);
+                using (var stream = await Http.GetStreamAsync(GetFileUrl(ip, port, filename), limit.Token))
+                using (var fileStream = File.Create(partialPath))
+                {
+                    await stream.CopyToAsync(fileStream, limit.Token);
+                }
+                File.Move(partialPath, targetLocalPath, overwrite: true);
+            }
+            catch
+            {
+                File.Delete(partialPath);
+                throw;
+            }
         }
 
-        public static Dictionary<string, FeatureBreakdownPercentCache> LoadFeatureBreakdownCache()
+        private static Dictionary<string, FeatureBreakdownPercentCache> LoadFeatureBreakdownCache()
         {
             try
             {
@@ -736,176 +691,193 @@ namespace SparkXPrintConsole
                 }
             }
             catch { }
-            return new Dictionary<string, FeatureBreakdownPercentCache>(StringComparer.OrdinalIgnoreCase);
+            return new Dictionary<string, FeatureBreakdownPercentCache>();
         }
 
-        public static void SaveFeatureBreakdownCache(Dictionary<string, FeatureBreakdownPercentCache> cache)
+        private static void AddToFeatureBreakdownCache(string key, FeatureBreakdownPercentCache entry)
         {
-            try
+            // Read again right before writing: another analysis may have ended in the meantime
+            lock (BreakdownCacheLock)
             {
-                var json = JsonSerializer.Serialize(cache, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(BreakdownCacheFile, json);
+                var cache = LoadFeatureBreakdownCache();
+                cache[key] = entry;
+                try
+                {
+                    SafeFile.WriteAllText(BreakdownCacheFile, JsonSerializer.Serialize(cache, new JsonSerializerOptions { WriteIndented = true }));
+                }
+                catch { }
             }
-            catch { }
         }
 
-        public static PrintFeatureBreakdown BuildBreakdownFromPercentages(
-            double modelPct, double supportPct, double primeTowerPct, double brimPct,
-            double totalG, double totalCost)
+        private static FeatureBreakdownPercentCache? FindCachedBreakdown(
+            PrintJob job, Dictionary<string, FeatureBreakdownPercentCache> cache)
         {
-            var modelG = Math.Round(totalG * (modelPct / 100.0), 1);
-            var supportG = Math.Round(totalG * (supportPct / 100.0), 1);
-            var primeTowerG = Math.Round(totalG * (primeTowerPct / 100.0), 1);
-            var brimG = Math.Round(totalG * (brimPct / 100.0), 1);
-            var wasteTotalG = Math.Round(supportG + primeTowerG + brimG, 1);
-            var wasteTotalPct = Math.Round(supportPct + primeTowerPct + brimPct, 1);
+            if (!cache.TryGetValue(Path.GetFileName(job.Filename), out var entry)) return null;
 
-            var modelCost = Math.Round(totalCost * (modelPct / 100.0), 2);
-            var supportCost = Math.Round(totalCost * (supportPct / 100.0), 2);
-            var primeTowerCost = Math.Round(totalCost * (primeTowerPct / 100.0), 2);
-            var brimCost = Math.Round(totalCost * (brimPct / 100.0), 2);
-            var wasteTotalCost = Math.Round(supportCost + primeTowerCost + brimCost, 2);
+            var isOtherFile = entry.FileSizeMb != null && job.FileSizeMb != NotAvailable && entry.FileSizeMb != job.FileSizeMb;
+            return isOtherFile ? null : entry;
+        }
 
-            return new PrintFeatureBreakdown
+        private static PrintFeatureBreakdown BuildBreakdown(FeatureBreakdownPercentCache percentages, double totalG, double costPerKg)
+        {
+            double GetGrams(double pct) => Math.Round(totalG * pct / 100.0, 1);
+            double GetCost(double pct) => Math.Round(totalG * costPerKg / 1000.0 * pct / 100.0, 2);
+
+            var breakdown = new PrintFeatureBreakdown
             {
-                ModelG = modelG,
-                ModelPct = Math.Round(modelPct, 1),
-                ModelCostEur = modelCost,
-                SupportG = supportG,
-                SupportPct = Math.Round(supportPct, 1),
-                SupportCostEur = supportCost,
-                PrimeTowerG = primeTowerG,
-                PrimeTowerPct = Math.Round(primeTowerPct, 1),
-                PrimeTowerCostEur = primeTowerCost,
-                BrimG = brimG,
-                BrimPct = Math.Round(brimPct, 1),
-                BrimCostEur = brimCost,
-                WasteTotalG = wasteTotalG,
-                WasteTotalPct = wasteTotalPct,
-                WasteTotalCostEur = wasteTotalCost,
-                HasBreakdown = true
+                ModelG = GetGrams(percentages.ModelPct),
+                ModelPct = Math.Round(percentages.ModelPct, 1),
+                ModelCostEur = GetCost(percentages.ModelPct),
+                SupportG = GetGrams(percentages.SupportPct),
+                SupportPct = Math.Round(percentages.SupportPct, 1),
+                SupportCostEur = GetCost(percentages.SupportPct),
+                PrimeTowerG = GetGrams(percentages.PrimeTowerPct),
+                PrimeTowerPct = Math.Round(percentages.PrimeTowerPct, 1),
+                PrimeTowerCostEur = GetCost(percentages.PrimeTowerPct),
+                BrimG = GetGrams(percentages.BrimPct),
+                BrimPct = Math.Round(percentages.BrimPct, 1),
+                BrimCostEur = GetCost(percentages.BrimPct)
+            };
+            breakdown.WasteTotalG = Math.Round(breakdown.SupportG + breakdown.PrimeTowerG + breakdown.BrimG, 1);
+            breakdown.WasteTotalPct = Math.Round(breakdown.SupportPct + breakdown.PrimeTowerPct + breakdown.BrimPct, 1);
+            breakdown.WasteTotalCostEur = Math.Round(breakdown.SupportCostEur + breakdown.PrimeTowerCostEur + breakdown.BrimCostEur, 2);
+            return breakdown;
+        }
+
+        /// <summary>
+        /// Splits the filament of a job among model, supports, tower and brim, reading its whole G-Code if needed.
+        /// Null when that file is gone, or is no longer the one that was printed. Fails when the printer does not answer.
+        /// </summary>
+        public static async Task<PrintFeatureBreakdown?> ComputeFeatureBreakdownAsync(
+            string ip, int port, PrintJob job, double costPerKg)
+        {
+            var percentages = FindCachedBreakdown(job, LoadFeatureBreakdownCache());
+            if (percentages == null)
+            {
+                percentages = await AnalyzeExtrusionAsync(ip, port, job);
+                if (percentages == null) return null;
+
+                AddToFeatureBreakdownCache(Path.GetFileName(job.Filename), percentages);
+            }
+            return BuildBreakdown(percentages, job.FilamentG, costPerKg);
+        }
+
+        private static async Task<FeatureBreakdownPercentCache?> AnalyzeExtrusionAsync(string ip, int port, PrintJob job)
+        {
+            using var limit = new CancellationTokenSource(WholeFileTimeout);
+            using var resp = await Http.GetAsync(
+                GetFileUrl(ip, port, job.Filename), HttpCompletionOption.ResponseHeadersRead, limit.Token);
+            if (resp.StatusCode == HttpStatusCode.NotFound) return null;
+            resp.EnsureSuccessStatusCode();
+
+            var size = resp.Content.Headers.ContentLength;
+            var fileSizeMb = size.HasValue ? FormatMegabytes(size.Value) : job.FileSizeMb;
+            if (job.FileSizeMb != NotAvailable && job.FileSizeMb != fileSizeMb) return null;
+
+            using var stream = await resp.Content.ReadAsStreamAsync(limit.Token);
+            using var reader = new StreamReader(stream, Encoding.UTF8, false, 65536);
+
+            string currentFeature = "model";
+            double mmModel = 0.0;
+            double mmTower = 0.0;
+            double mmSupport = 0.0;
+            double mmBrim = 0.0;
+
+            string? line;
+            while ((line = await reader.ReadLineAsync(limit.Token)) != null)
+            {
+                var trimmed = line.Trim();
+                if (trimmed.Length == 0) continue;
+
+                if (trimmed.StartsWith(";TYPE:", StringComparison.OrdinalIgnoreCase))
+                {
+                    var feature = trimmed.Substring(6).Trim().ToLowerInvariant();
+                    if (feature.Contains("prime tower") || feature.Contains("wipe tower"))
+                        currentFeature = "tower";
+                    else if (feature.Contains("support"))
+                        currentFeature = "support";
+                    else if (feature.Contains("brim") || feature.Contains("skirt"))
+                        currentFeature = "brim";
+                    else
+                        currentFeature = "model";
+                    continue;
+                }
+
+                if (trimmed.StartsWith(";"))
+                {
+                    if (trimmed.StartsWith("; filament used [", StringComparison.OrdinalIgnoreCase) ||
+                        trimmed.StartsWith("; total filament used", StringComparison.OrdinalIgnoreCase))
+                    {
+                        break;
+                    }
+                    continue;
+                }
+
+                var move = ExtrusionRegex.Match(trimmed);
+                if (move.Success &&
+                    double.TryParse(move.Groups[1].Value, CultureInfo.InvariantCulture, out var eVal) &&
+                    Math.Abs(eVal) < 200.0)
+                {
+                    switch (currentFeature)
+                    {
+                        case "tower": mmTower += eVal; break;
+                        case "support": mmSupport += eVal; break;
+                        case "brim": mmBrim += eVal; break;
+                        default: mmModel += eVal; break;
+                    }
+                }
+            }
+
+            // A retraction can fall under another feature than its recovery: tiny features must not go below zero
+            mmModel = Math.Max(0.0, mmModel);
+            mmTower = Math.Max(0.0, mmTower);
+            mmSupport = Math.Max(0.0, mmSupport);
+            mmBrim = Math.Max(0.0, mmBrim);
+
+            double totalMm = mmModel + mmTower + mmSupport + mmBrim;
+            if (totalMm <= 0) return null;
+
+            return new FeatureBreakdownPercentCache
+            {
+                ModelPct = Math.Round((mmModel / totalMm) * 100.0, 1),
+                SupportPct = Math.Round((mmSupport / totalMm) * 100.0, 1),
+                PrimeTowerPct = Math.Round((mmTower / totalMm) * 100.0, 1),
+                BrimPct = Math.Round((mmBrim / totalMm) * 100.0, 1),
+                FileSizeMb = fileSizeMb == NotAvailable ? null : fileSizeMb
             };
         }
 
-        public static async Task<PrintFeatureBreakdown?> ComputeFeatureBreakdownAsync(
-            string ip, int port, string relPath, double totalG, double totalCostEur,
-            string? enableSupport = null, string? enablePrimeTower = null,
-            string? brimType = null, string? brimWidth = null)
+        private static async Task<string> GetStringAsync(string url, TimeSpan timeout)
         {
-            var key = Path.GetFileName(relPath);
-            var cache = LoadFeatureBreakdownCache();
-            if (cache.TryGetValue(key, out var cachedEntry))
-            {
-                return BuildBreakdownFromPercentages(cachedEntry.ModelPct, cachedEntry.SupportPct, cachedEntry.PrimeTowerPct, cachedEntry.BrimPct, totalG, totalCostEur);
-            }
+            using var limit = new CancellationTokenSource(timeout);
+            return await Http.GetStringAsync(url, limit.Token);
+        }
 
-            // Fast-path: When there is no support, no prime tower, and no brim, 100% of filament is model
-            if (enableSupport == "0" && enablePrimeTower != "1" &&
-                (brimType == "no_brim" || brimWidth == "0" || string.IsNullOrEmpty(brimWidth)))
-            {
-                var fastEntry = new FeatureBreakdownPercentCache { ModelPct = 100.0, SupportPct = 0.0, PrimeTowerPct = 0.0, BrimPct = 0.0 };
-                cache[key] = fastEntry;
-                SaveFeatureBreakdownCache(cache);
-                return BuildBreakdownFromPercentages(100.0, 0.0, 0.0, 0.0, totalG, totalCostEur);
-            }
+        /// <summary>Reads a part of a file, and the size of the whole file.</summary>
+        private static async Task<(string text, long size)> ReadRangeAsync(string url, long first, long last)
+        {
+            using var limit = new CancellationTokenSource(ReadTimeout);
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Range = new RangeHeaderValue(first, last);
+            using var response = await Http.SendAsync(request, limit.Token);
+            response.EnsureSuccessStatusCode();
 
-            try
-            {
-                var url = $"http://{ip}:{port}/server/files/gcodes/{Uri.EscapeDataString(relPath)}";
-                using var req = new HttpRequestMessage(HttpMethod.Get, url);
-                using var resp = await Http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead);
-                if (!resp.IsSuccessStatusCode) return null;
+            var text = await response.Content.ReadAsStringAsync(limit.Token);
+            return (text, response.Content.Headers.ContentRange?.Length ?? response.Content.Headers.ContentLength ?? 0);
+        }
 
-                using var stream = await resp.Content.ReadAsStreamAsync();
-                using var reader = new StreamReader(stream, Encoding.UTF8, false, 65536);
+        private static string GetFileUrl(string ip, int port, string path) =>
+            $"http://{ip}:{port}/server/files/gcodes/{Uri.EscapeDataString(path)}";
 
-                string currentFeature = "model";
-                double mmModel = 0.0;
-                double mmTower = 0.0;
-                double mmSupport = 0.0;
-                double mmBrim = 0.0;
+        private static JsonElement GetValue(JsonElement element, string name) =>
+            element.ValueKind == JsonValueKind.Object && element.TryGetProperty(name, out var value) ? value : default;
 
-                string? line;
-                while ((line = await reader.ReadLineAsync()) != null)
-                {
-                    var trimmed = line.Trim();
-                    if (trimmed.Length == 0) continue;
+        private static string GetString(JsonElement element, string name) => GetValue(element, name).ToString();
 
-                    if (trimmed.StartsWith(";TYPE:", StringComparison.OrdinalIgnoreCase))
-                    {
-                        var feature = trimmed.Substring(6).Trim().ToLowerInvariant();
-                        if (feature.Contains("prime tower") || feature.Contains("wipe tower"))
-                            currentFeature = "tower";
-                        else if (feature.Contains("support"))
-                            currentFeature = "support";
-                        else if (feature.Contains("brim") || feature.Contains("skirt"))
-                            currentFeature = "brim";
-                        else
-                            currentFeature = "model";
-                        continue;
-                    }
-
-                    if (trimmed.StartsWith(";"))
-                    {
-                        if (trimmed.StartsWith("; filament used [", StringComparison.OrdinalIgnoreCase) ||
-                            trimmed.StartsWith("; total filament used", StringComparison.OrdinalIgnoreCase))
-                        {
-                            break;
-                        }
-                        continue;
-                    }
-
-                    if (trimmed.StartsWith("G1", StringComparison.OrdinalIgnoreCase) || trimmed.StartsWith("G0", StringComparison.OrdinalIgnoreCase))
-                    {
-                        int eIdx = trimmed.IndexOf(" E", StringComparison.OrdinalIgnoreCase);
-                        if (eIdx < 0 && trimmed.StartsWith("G1 E", StringComparison.OrdinalIgnoreCase)) eIdx = 2;
-
-                        if (eIdx >= 0)
-                        {
-                            var sub = trimmed.Substring(eIdx + 1);
-                            var parts = sub.Split(new[] { ' ', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                            if (parts.Length > 0 && (parts[0].StartsWith("E", StringComparison.OrdinalIgnoreCase) || parts[0].StartsWith("e")))
-                            {
-                                var numStr = parts[0].Substring(1);
-                                if (double.TryParse(numStr, System.Globalization.CultureInfo.InvariantCulture, out var eVal) && eVal > 0 && eVal < 200.0)
-                                {
-                                    switch (currentFeature)
-                                    {
-                                        case "tower": mmTower += eVal; break;
-                                        case "support": mmSupport += eVal; break;
-                                        case "brim": mmBrim += eVal; break;
-                                        default: mmModel += eVal; break;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                double totalMm = mmModel + mmTower + mmSupport + mmBrim;
-                if (totalMm <= 0) return null;
-
-                var modelPct = Math.Round((mmModel / totalMm) * 100.0, 1);
-                var towerPct = Math.Round((mmTower / totalMm) * 100.0, 1);
-                var supportPct = Math.Round((mmSupport / totalMm) * 100.0, 1);
-                var brimPct = Math.Round((mmBrim / totalMm) * 100.0, 1);
-
-                var entry = new FeatureBreakdownPercentCache
-                {
-                    ModelPct = modelPct,
-                    SupportPct = supportPct,
-                    PrimeTowerPct = towerPct,
-                    BrimPct = brimPct
-                };
-                cache[key] = entry;
-                SaveFeatureBreakdownCache(cache);
-
-                return BuildBreakdownFromPercentages(modelPct, supportPct, towerPct, brimPct, totalG, totalCostEur);
-            }
-            catch
-            {
-                return null;
-            }
+        private static double GetNumber(JsonElement element, string name)
+        {
+            var value = GetValue(element, name);
+            return value.ValueKind == JsonValueKind.Number ? value.GetDouble() : 0.0;
         }
 
         private static string CleanProjectName(string filename)
@@ -913,19 +885,20 @@ namespace SparkXPrintConsole
             var name = Path.GetFileName(filename);
             name = Regex.Replace(name, @"_plate_\d+\.gcode$", "", RegexOptions.IgnoreCase);
             name = Regex.Replace(name, @"\.gcode(?:\.3mf)?$", "", RegexOptions.IgnoreCase);
-            name = Regex.Replace(name, @"_(?:PLA|PETG|ABS|TPU|ASA)(?:_[0-9hms]+)?$", "", RegexOptions.IgnoreCase);
+            name = Regex.Replace(name, @"_(?:PLA|PETG|ABS|TPU|ASA)(?:_[0-9dhms]+)?$", "", RegexOptions.IgnoreCase);
             name = Regex.Replace(name, @"\.stl$", "", RegexOptions.IgnoreCase);
             name = name.Replace('_', ' ').Replace('+', ' ').Trim();
             return string.IsNullOrEmpty(name) ? Path.GetFileName(filename) : name;
         }
 
-        private static int? ParseTimeStrToSeconds(string? timeStr)
+        private static int? ParseTimeStrToSeconds(string timeStr)
         {
-            if (string.IsNullOrEmpty(timeStr) || timeStr == "N/D") return null;
             int total = 0;
+            var dm = Regex.Match(timeStr, @"(\d+)\s*d");
             var hm = Regex.Match(timeStr, @"(\d+)\s*h");
             var mm = Regex.Match(timeStr, @"(\d+)\s*m");
             var sm = Regex.Match(timeStr, @"(\d+)\s*s");
+            if (dm.Success) total += int.Parse(dm.Groups[1].Value) * 86400;
             if (hm.Success) total += int.Parse(hm.Groups[1].Value) * 3600;
             if (mm.Success) total += int.Parse(mm.Groups[1].Value) * 60;
             if (sm.Success) total += int.Parse(sm.Groups[1].Value);
@@ -946,55 +919,64 @@ namespace SparkXPrintConsole
             return list.Count > 0 ? string.Join(" ", list) : "0s";
         }
 
-        private class FileMetadata
+        private static string FormatTimestamp(double seconds) => seconds > 0
+            ? DateTimeOffset.FromUnixTimeSeconds((long)seconds).ToLocalTime().ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture)
+            : NotAvailable;
+
+        private static string FormatMegabytes(long bytes) => (bytes / (1024.0 * 1024.0)).ToString("F2", CultureInfo.InvariantCulture);
+
+        /// <summary>"Creality_Print V7.3.2.6412 on 2026-12-21 at 05:42:19": the date is the one of the slicing.</summary>
+        private static string CleanSlicerName(string text) =>
+            Regex.Replace(text, @"\s+on\s+\d.*", "").Replace('_', ' ').Trim();
+
+        /// <summary>"0.200" becomes "0.2". Whatever is not a number stays as it is.</summary>
+        private static string TrimZeros(string number) =>
+            double.TryParse(number, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
+                ? value.ToString("0.###", CultureInfo.InvariantCulture)
+                : number;
+
+        /// <summary>The "; key = value" lines at the end of a G-Code: slicer statistics and settings.</summary>
+        private class GcodeSettings
         {
-            public long FileSize { get; set; }
-            public string? Thumbnail { get; set; }
-            public string? Slicer { get; set; }
-            public int? TotalLayers { get; set; }
-            public double? MaxZ { get; set; }
-            public double Density { get; set; } = 1.24;
-            public double? FilamentGEst { get; set; }
-            public double? FilamentCostEst { get; set; }
-            public string? TimeEst { get; set; }
-            public string? FilamentType { get; set; }
-            public string? FilamentName { get; set; }
-            public List<string> FilamentColors { get; set; } = new();
-            public List<string> FilamentTypes { get; set; } = new();
-            public List<string> FilamentNames { get; set; } = new();
-            public List<double> FilamentGramsList { get; set; } = new();
-            public List<double> FilamentMetersList { get; set; } = new();
-            public List<double> FilamentCostsList { get; set; } = new();
-            public double? TotalFilamentGrams { get; set; }
-            public double? TotalFilamentCost { get; set; }
-            public int TotalFilamentChanges { get; set; }
-            public string? EnablePrimeTower { get; set; }
-            public PrintFeatureBreakdown? Breakdown { get; set; }
-            public string? PrintSettingsId { get; set; }
-            public string? PrinterSettingsId { get; set; }
-            public string? NozzleDiameter { get; set; }
-            public string? LayerHeight { get; set; }
-            public string? FirstLayerHeight { get; set; }
-            public string? InfillDensity { get; set; }
-            public string? InfillPattern { get; set; }
-            public string? WallLoops { get; set; }
-            public string? EnableSupport { get; set; }
-            public string? SupportType { get; set; }
-            public string? CurrBedType { get; set; }
-            public string? IroningType { get; set; }
-            public string? BrimType { get; set; }
-            public string? BrimWidth { get; set; }
-            public string? OuterWallSpeed { get; set; }
-            public string? InnerWallSpeed { get; set; }
-            public string? InfillSpeed { get; set; }
-            public string? TravelSpeed { get; set; }
-            public string? FanMaxSpeed { get; set; }
-            public string? SeamPosition { get; set; }
-            public string? NozzleTemp { get; set; }
-            public string? FirstLayerNozzleTemp { get; set; }
-            public string? BedTemp { get; set; }
-            public string? FirstLayerBedTemp { get; set; }
+            private readonly Dictionary<string, string> _values = new();
+
+            public GcodeSettings(string tail)
+            {
+                foreach (var line in tail.Split('\n').Select(line => line.Trim()).Where(line => line.StartsWith(';')))
+                {
+                    var parts = line.TrimStart(';').Split('=', 2);
+                    if (parts.Length == 2) _values[parts[0].Trim()] = parts[1].Trim().Trim('"');
+                }
+            }
+
+            /// <summary>Value of the first setting that has one, or "N/D".</summary>
+            public string Get(params string[] keys) =>
+                keys.Select(key => _values.GetValueOrDefault(key)).FirstOrDefault(value => !string.IsNullOrEmpty(value)) ?? NotAvailable;
+
+            /// <summary>Texts of the slots. The empty ones stay: every text belongs to the slot of its position.</summary>
+            public List<string> GetList(params string[] keys) => Split(Get(keys), ';');
+
+            /// <summary>Numbers of the slots, 0 where there is none.</summary>
+            public List<double> GetNumbers(string key) => Split(Get(key), ',')
+                .Select(text => double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out var number) ? number : 0.0)
+                .ToList();
+
+            /// <summary>Setting that can change with the slot: "210/240" when the slots in use do not agree.</summary>
+            public string GetForSlots(IReadOnlyCollection<int> slots, params string[] keys) => JoinSlotValues(Get(keys), slots);
+
+            public static string JoinSlotValues(string list, IReadOnlyCollection<int> slots)
+            {
+                var values = Split(list, ',');
+                if (values.Count == 0) return NotAvailable;
+
+                // A list shorter than the slots repeats its first value
+                var usedValues = slots.Count > 0 ? slots.Select(slot => values[slot < values.Count ? slot : 0]) : values;
+                return string.Join("/", usedValues.Distinct());
+            }
+
+            private static List<string> Split(string value, char separator) => value == NotAvailable
+                ? new List<string>()
+                : value.Split(separator).Select(text => text.Trim().Trim('"')).ToList();
         }
     }
 }
-

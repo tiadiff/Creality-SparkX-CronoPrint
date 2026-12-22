@@ -11,6 +11,7 @@ namespace SparkXPrintConsole
         public double CostPerKg { get; set; } = 20.0;
         public int PollIntervalSeconds { get; set; } = 3;
         public string LastViewMode { get; set; } = "list";
+        public bool NotifyPrintEvents { get; set; } = true;
 
         private static readonly string SettingsPath = Path.Combine(
             AppDomain.CurrentDomain.BaseDirectory, "appsettings.json");
@@ -35,7 +36,7 @@ namespace SparkXPrintConsole
             try
             {
                 var json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
-                File.WriteAllText(SettingsPath, json);
+                SafeFile.WriteAllText(SettingsPath, json);
             }
             catch { }
         }

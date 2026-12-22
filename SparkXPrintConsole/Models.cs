@@ -5,11 +5,18 @@ namespace SparkXPrintConsole
 {
     public class PrintJob
     {
+        /// <summary>1.75 mm PLA (1.24 g/cm3), for the files that do not tell their own weight.</summary>
+        public const double DefaultGramsPerMeter = Math.PI * 0.875 * 0.875 * 1.24;
+
         [JsonPropertyName("job_id")]
         public string JobId { get; set; } = "";
 
         [JsonPropertyName("filename")]
         public string Filename { get; set; } = "";
+
+        /// <summary>False when the G-Code is no longer on the printer.</summary>
+        [JsonPropertyName("file_exists")]
+        public bool FileExists { get; set; } = true;
 
         [JsonPropertyName("project_name")]
         public string ProjectName { get; set; } = "";
@@ -19,6 +26,10 @@ namespace SparkXPrintConsole
 
         [JsonPropertyName("status_label")]
         public string StatusLabel { get; set; } = "";
+
+        /// <summary>Tab of the job: whatever neither finished nor is running was interrupted.</summary>
+        [JsonPropertyName("status_group")]
+        public string StatusGroup => Status is "completed" or "in_progress" ? Status : "cancelled";
 
         [JsonPropertyName("start_time")]
         public string StartTime { get; set; } = "N/D";
@@ -62,11 +73,35 @@ namespace SparkXPrintConsole
         [JsonPropertyName("filament_cost_eur")]
         public double FilamentCostEur { get; set; }
 
+        /// <summary>False when nothing is known about the usage: the job was never closed, or another one includes it.</summary>
+        [JsonPropertyName("usage_recorded")]
+        public bool UsageRecorded { get; set; } = true;
+
+        /// <summary>ID of the interrupted job that this one continues: its time and its filament are counted here.</summary>
+        [JsonPropertyName("resumes")]
+        public string? Resumes { get; set; }
+
+        /// <summary>ID of the job that continues this one.</summary>
+        [JsonPropertyName("resumed_by")]
+        public string? ResumedBy { get; set; }
+
+        /// <summary>Cost given by the slicer for the whole file.</summary>
+        [JsonPropertyName("slicer_cost_eur")]
+        public double? SlicerCostEur { get; set; }
+
+        /// <summary>Weight given by the slicer for the whole file, 0 when unknown.</summary>
+        [JsonPropertyName("planned_g")]
+        public double PlannedG { get; set; }
+
+        /// <summary>Weighs the filament extruded by the jobs that did not reach the end of the file.</summary>
+        [JsonPropertyName("grams_per_meter")]
+        public double GramsPerMeter { get; set; } = DefaultGramsPerMeter;
+
         [JsonPropertyName("filament_type")]
-        public string FilamentType { get; set; } = "PLA";
+        public string FilamentType { get; set; } = "N/D";
 
         [JsonPropertyName("filament_name")]
-        public string FilamentName { get; set; } = "Standard";
+        public string FilamentName { get; set; } = "N/D";
 
         [JsonPropertyName("filaments")]
         public List<FilamentColorInfo> Filaments { get; set; } = new();
@@ -84,7 +119,7 @@ namespace SparkXPrintConsole
         public string? Thumbnail { get; set; }
 
         [JsonPropertyName("slicer")]
-        public string Slicer { get; set; } = "Creality Print";
+        public string Slicer { get; set; } = "N/D";
 
         [JsonPropertyName("total_layers")]
         public string TotalLayers { get; set; } = "N/D";
@@ -105,13 +140,13 @@ namespace SparkXPrintConsole
         public string FirstLayerBedTemp { get; set; } = "N/D";
 
         [JsonPropertyName("print_profile")]
-        public string PrintProfile { get; set; } = "Standard";
+        public string PrintProfile { get; set; } = "N/D";
 
         [JsonPropertyName("printer_profile")]
-        public string PrinterProfile { get; set; } = "SparkX i7";
+        public string PrinterProfile { get; set; } = "N/D";
 
         [JsonPropertyName("nozzle_diameter")]
-        public string NozzleDiameter { get; set; } = "0.4";
+        public string NozzleDiameter { get; set; } = "N/D";
 
         [JsonPropertyName("layer_height")]
         public string LayerHeight { get; set; } = "N/D";
@@ -132,19 +167,19 @@ namespace SparkXPrintConsole
         public bool SupportsEnabled { get; set; }
 
         [JsonPropertyName("support_label")]
-        public string SupportLabel { get; set; } = "Nessuno";
+        public string SupportLabel { get; set; } = "N/D";
 
         [JsonPropertyName("support_type")]
         public string SupportType { get; set; } = "N/D";
 
         [JsonPropertyName("bed_type")]
-        public string BedType { get; set; } = "PEI Plate";
+        public string BedType { get; set; } = "N/D";
 
         [JsonPropertyName("has_ironing")]
         public bool HasIroning { get; set; }
 
         [JsonPropertyName("ironing_type")]
-        public string IroningType { get; set; } = "no ironing";
+        public string IroningType { get; set; } = "N/D";
 
         [JsonPropertyName("brim_type")]
         public string BrimType { get; set; } = "N/D";
@@ -172,6 +207,16 @@ namespace SparkXPrintConsole
 
         [JsonPropertyName("file_size_mb")]
         public string FileSizeMb { get; set; } = "N/D";
+
+        /// <summary>Version of the code that read the details from the G-Code, 0 until the whole file is read.</summary>
+        [JsonPropertyName("details_version")]
+        public int DetailsVersion { get; set; }
+
+        /// <summary>The first caches have no version, but every sliced file has a layer height.</summary>
+        [JsonIgnore]
+        public bool HasDetails => DetailsVersion > 0 || LayerHeight != "N/D";
+
+        public PrintJob Copy() => (PrintJob)MemberwiseClone();
     }
 
     public class LivePrinterStatus
@@ -205,6 +250,17 @@ namespace SparkXPrintConsole
 
         [JsonPropertyName("progress_pct")]
         public double ProgressPct { get; set; }
+
+        /// <summary>Time left to the end of the print, null when nothing can tell it.</summary>
+        [JsonPropertyName("remaining_sec")]
+        public double? RemainingSec { get; set; }
+
+        [JsonPropertyName("remaining_str")]
+        public string RemainingStr { get; set; } = "";
+
+        /// <summary>"17:45" or "domani alle 03:10", empty while the print is paused.</summary>
+        [JsonPropertyName("end_time_str")]
+        public string EndTimeStr { get; set; } = "";
 
         [JsonPropertyName("current_layer")]
         public int CurrentLayer { get; set; }
@@ -247,21 +303,39 @@ namespace SparkXPrintConsole
 
         [JsonPropertyName("breakdown")]
         public PrintFeatureBreakdown? Breakdown { get; set; }
+
+        /// <summary>File of the print in progress, empty when there is none.</summary>
+        [JsonIgnore]
+        public string PrintingFile => State is "printing" or "paused" ? Filename : "";
+
+        /// <summary>True when both are about the same print, or both about none.</summary>
+        public bool IsSamePrint(LivePrinterStatus previous)
+        {
+            // The same file can be printed again while the PC sleeps: its time then starts again from zero
+            var isRestarted = PrintingFile.Length > 0 && PrintDurationSec < previous.PrintDurationSec - 1.0;
+            return PrintingFile == previous.PrintingFile && !isRestarted;
+        }
     }
 
     public class FilamentColorInfo
     {
+        public const string UnknownColor = "#64748B";
+
         [JsonPropertyName("index")]
         public int Index { get; set; }
 
         [JsonPropertyName("color_hex")]
-        public string ColorHex { get; set; } = "#10B981";
+        public string ColorHex { get; set; } = UnknownColor;
 
         [JsonPropertyName("name")]
-        public string Name { get; set; } = "Standard";
+        public string Name { get; set; } = "N/D";
 
         [JsonPropertyName("type")]
-        public string Type { get; set; } = "PLA";
+        public string Type { get; set; } = "N/D";
+
+        /// <summary>Weight given by the slicer to this slot for the whole file.</summary>
+        [JsonPropertyName("planned_g")]
+        public double PlannedG { get; set; }
 
         [JsonPropertyName("used_g")]
         public double UsedG { get; set; }
@@ -340,6 +414,11 @@ namespace SparkXPrintConsole
 
         [JsonPropertyName("brim_pct")]
         public double BrimPct { get; set; }
+
+        /// <summary>Size of the analyzed file: another file with the same name needs its own analysis.</summary>
+        [JsonPropertyName("file_size_mb")]
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public string? FileSizeMb { get; set; }
     }
 }
 

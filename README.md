@@ -12,16 +12,16 @@ The suite provides real-time print telemetry, integrated live chamber video moni
 
 ## Architecture & Range-Based Data Flow
 
-Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPrint leverages parallel HTTP byte-range requests throttled by semaphores:
+Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPrint reads only the two ends of each one through HTTP byte-range requests, at most eight files at a time:
 
 ```
                              CRONOPRINT ARCHITECTURE
  ┌──────────────────────┐         HTTP GET (List)          ┌───────────────────────────┐
  │ Moonraker History DB │ ───────────────────────────────> │ C# .NET 8 Telemetry Core  │
- └──────────────────────┘                                  │ (Parallel HTTP Range Sem) │
- ┌──────────────────────┐    HTTP Range [0..45KB] Thumb    │                           │
+ └──────────────────────┘                                  │ (8 Parallel Range Reads)  │
+ ┌──────────────────────┐   HTTP Range [0..128KB] Thumb    │                           │
  │ G-Code Storage       │ ───────────────────────────────> │  - Base64 PNG Extraction  │
- │ (Remote Filesystem)  │ ──> HTTP Range [EOF-76KB..EOF] ─>│  - Slicer Config Parsing  │
+ │ (Remote Filesystem)  │ ─> HTTP Range [EOF-160KB..EOF] ─>│  - Slicer Config Parsing  │
  └──────────────────────┘                                  └─────────────┬─────────────┘
  ┌──────────────────────┐         WebRTC Stream                  Bidirectional Bridge
  │ Chamber Live Camera  │ ───────────────────────────────>         (PostMessage)
@@ -37,14 +37,15 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 ## Core Capabilities
 
 ### 1. Ultra-Fast Range-Based G-Code Metadata Extraction
-* **Embedded Thumbnail Extraction:** Inspects the first 45 KB of G-code headers to extract high-resolution (up to 260x260) embedded base64 PNG thumbnails in milliseconds.
-* **Slicer Profile Parsing:** Reads the final 76 KB of G-code footers to parse exact slicing parameters from Creality Print, OrcaSlicer, and PrusaSlicer:
+* **Embedded Thumbnail Extraction:** Inspects the first 128 KB of each G-code file to extract its largest embedded base64 PNG thumbnail in milliseconds.
+* **Slicer Profile Parsing:** Reads the final 160 KB of G-code footers to parse exact slicing parameters from Creality Print, OrcaSlicer, and PrusaSlicer:
   * Nozzle diameter and layer height (first layer and normal layers)
   * Infill density and infill geometry pattern
   * Wall loops / perimeter count and maximum Z-height
   * Ironing toggle and surface ironing type
   * Support enable flag and structure classification (Standard / Tree)
-  * Extruder and heated bed operational temperatures
+  * Extruder and heated bed temperatures of the filaments really used
+* **Details Read Once:** What is read from a file is kept in `history_cache.json`: a sync reads only the files it does not know yet, and a job stays complete after its file is deleted from the printer.
 
 ### 2. Multi-Filament & Multi-Color Accounting
 * **Per-Spool Telemetry:** Parses multi-color arrays from modern slicer footers (Creality Print, OrcaSlicer) to track every filament used in a single print job:
@@ -57,24 +58,32 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 * **Multi-Color Visual Breakdown:** Interactive multi-color segmented progress bars and individual filament cards in the Slide-Over Inspector drawer, list feed, and plate gallery.
 
 ### 3. Finished Model vs. Waste Feature Breakdown (Prime Tower, Support, Brim)
-* **Extrusion Move Classifier:** Performs streaming relative extrusion analysis (`G1 ... E<val>`) along G-code feature tags:
+* **Extrusion Move Classifier:** Performs streaming relative extrusion analysis (`G0`-`G3 ... E<val>`, arcs and retractions included) along G-code feature tags:
   * **Finished Model:** Outer wall, Inner wall, Sparse infill, Solid infill, Top surface, Bridge infill
   * **Prime / Wipe Tower:** Toolhead purge and purge tower volume during color changes
   * **Supports:** Tree support, Standard support, and Support interface structures
   * **Brim / Skirt:** Bed adhesion structures
 * **Zero-Overhead Fast Path:** Automatically detects single-structure jobs when supports, prime towers, and brims are disabled in slicer parameters (0 ms overhead).
 * **Cost & Weight Accounting:** Accurately calculates how much weight and money went into the actual physical part versus auxiliary print waste.
-* **Persistent Cache & On-Demand Engine:** Analyzed feature breakdowns are persisted to `feature_breakdown_cache.json` for zero-latency retrieval, with an interactive on-demand computation trigger in the desktop Inspector drawer.
+* **Persistent Cache & On-Demand Engine:** Analyzed feature breakdowns are persisted to `feature_breakdown_cache.json` for zero-latency retrieval. The analysis is started from the desktop Inspector drawer for a single job, or from the Statistics view for all the jobs shown that miss it: one file at a time, stopping when a print starts or when the printer does not answer.
 
-### 4. Live Chamber Camera & Fullscreen Modal
-* Directly embeds the printer's WebRTC video stream (port 8000) alongside active print metrics.
-* Single-click full-screen modal viewport with backdrop blur for detailed first-layer and print progress monitoring.
+### 4. Live Print Status, Chamber Camera & Windows Notices
+* **Expected End:** Shows the time left and the expected end of the print in progress, weighing the slicer estimate against the real pace of the print.
+* **Progress Outside the Page:** Repeats the progress in the window title, on the taskbar and in the notification area.
+* **Windows Notices:** Tells when a print ends, is interrupted or stays paused for more than a minute. The notices can be turned off in the settings.
+* **Automatic Sync:** Updates the history when a print starts or ends, and when the printer is back online.
+* **Chamber Camera:** Directly embeds the printer's WebRTC video stream (port 8000) alongside active print metrics, with a single-click full-screen modal viewport and backdrop blur for detailed first-layer and print progress monitoring. A camera that does not answer is tried again every 30 seconds.
 
 ### 5. Comprehensive Print Telemetry Views
 * **Horizontal Feed View:** Production-oriented list format displaying thumbnails, project filenames, slicer profiles, execution dates, duration, multi-filament swatches, feature breakdown badges, filament consumption, and calculated cost.
 * **Plate Gallery View:** Responsive visual card grid focusing on 3D rendered thumbnails, multi-color badges, and rapid visual status assessment.
-* **Data Table View:** High-density tabular layout with sorting, text search filtering, multi-color indicators, and nozzle/support segmentation.
-* **Slide-Over Inspector Drawer:** Detailed side panel exposing deep slicer parameters, multi-filament itemized cards, model vs. waste breakdown bars, mechanical kinematics, temperatures, and one-click remote reprint dispatch via Moonraker.
+* **Data Table View:** High-density tabular layout with sortable columns, multi-color indicators, and nozzle/support details.
+* **Statistics View:** Hours, filament, cost or number of jobs by day, week or month; outcomes and reasons of the interruptions; real duration against the slicer estimate; finished model against waste; rankings of filaments and projects that open their jobs with a click.
+* **Slide-Over Inspector Drawer:** Detailed side panel exposing deep slicer parameters, multi-filament itemized cards, model vs. waste breakdown bars, mechanical kinematics, temperatures, and one-click remote reprint dispatch via Moonraker, as long as the file is still on the printer.
+* **Filters & Totals:** Status, period, nozzle, supports, and text search apply to every view. A bar shows how many jobs they keep, with their totals, and the CSV export writes only those jobs, in the same order and with the separators of the PC language.
+* **Resumed Prints Counted Once:** The record of a print resumed after an interruption already includes what came before: its time and filament are counted once, and the Inspector drawer links the two jobs.
+
+![Statistics view](docs/statistics.png)
 
 ### 6. Extended Italian Localization & Typographic Contrast
 * Italian extended date format (e.g., `Lunedi 7 Gennaio 2026, 17:32`).
@@ -82,6 +91,7 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 
 ### 7. Standalone HTML Snapshot Generator
 * Includes a lightweight Python script (`generate_printer_report.py`) and Windows batch runner (`Genera_Report_Stampe.bat`) to generate offline, self-contained HTML reports (`printer_history.html`) with full multi-filament and breakdown visualization without compiling .NET binaries.
+* The report is the page of the console (`SparkXPrintConsole/wwwroot/index.html`) filled with the data: it has the same views, filters and statistics, without the actions that need the printer.
 
 ---
 
@@ -95,9 +105,11 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 ### Quick Start (Desktop Console)
 Launch the desktop console via the included batch script:
 ```powershell
-.\Avvia_SparkX_Console.bat
+.\deletable_Avvia_SparkX_Console.bat
 ```
 *(This opens the command prompt and launches `SparkXPrintConsole.exe` directly, providing embedded real-time live telemetry, webcam streaming, and job history inside the desktop application window without launching any external browser).*
+
+If the printer does not answer at the configured address, the console searches the local network for it and stores the new address. Only one console stays open: launching it again brings the open one to the front.
 
 Alternatively, build and run from source in Release configuration:
 ```powershell
@@ -140,17 +152,24 @@ This queries Moonraker, extracts G-code metadata, produces `printer_history.html
 
 ```
 ├── SparkXPrintConsole/             # C# .NET 8 WinForms + WebView2 desktop application
-│   ├── Program.cs                  # High-DPI application entry point
+│   ├── Program.cs                  # High-DPI application entry point, one open console at a time
 │   ├── MainForm.cs                 # WinForms host window with DWM dark titlebar & WebView2 bridge
+│   ├── DesktopStatus.cs            # Progress in title, taskbar & notification area, Windows notices
 │   ├── PrinterService.cs           # Concurrent Moonraker HTTP range parser & live telemetry engine
+│   ├── PrinterDiscovery.cs         # Local network search when the printer changes address
 │   ├── Models.cs                   # Strongly-typed print job & telemetry entities
 │   ├── AppSettings.cs              # JSON configuration persistence
-│   └── wwwroot/index.html          # High-contrast dark-mode dashboard UI (emerald accents)
-├── Avvia_SparkX_Console.bat        # Launcher script: opens CMD prompt and starts SparkXPrintConsole.exe
+│   ├── SafeFile.cs                 # File writes that an interruption cannot leave half done
+│   ├── app.ico                     # Application icon
+│   └── wwwroot/index.html          # High-contrast dark-mode dashboard UI (emerald accents), also used by the report
+├── docs/statistics.png             # Statistics view shown in this document
+├── deletable_Avvia_SparkX_Console.bat  # Launcher script: opens CMD prompt and starts SparkXPrintConsole.exe
 ├── Genera_Report_Stampe.bat        # Batch script: generates standalone printer_history.html & opens browser
 ├── generate_printer_report.py      # Standalone Python Moonraker history & range extractor
+├── feature_breakdown_cache.json    # Feature breakdowns already analyzed, read by the report
 ├── printer_history.html            # Standalone telemetry report snapshot
 ├── .gitignore                      # Git exclusion rules for .NET and temp files
+├── CHANGELOG.md                    # Changes by date
 ├── LICENSE                         # MIT Open Source License
 └── README.md                       # Complete technical specification
 ```

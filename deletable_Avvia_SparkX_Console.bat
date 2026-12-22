@@ -1,11 +1,11 @@
 @echo off
 chcp 65001 > nul
 cd /d "%~dp0"
-title SparkX i7 • Console Telemetria & Stampe
+title SparkX i7 - Console Telemetria ^& Stampe
 
 echo ============================================================
-echo   SparkX i7 • Console Desktop Telemetria & Storico Stampe
-echo   Stampante IP: 192.168.78.50:7125 (Moonraker)
+echo   SparkX i7 - Console Desktop Telemetria ^& Storico Stampe
+echo   Stampante: rilevamento automatico IP (Moonraker :7125)
 echo ============================================================
 echo.
 echo Avvio in corso di SparkXPrintConsole.exe...
@@ -17,10 +17,10 @@ if not exist "%EXE_PATH%" (
     echo [ATTENZIONE] Eseguibile Release non trovato.
     echo Avvio compilazione automatica in Release...
     dotnet build "%~dp0SparkXPrintConsole\SparkXPrintConsole.csproj" -c Release
-    if %ERRORLEVEL% NEQ 0 (
+    if errorlevel 1 (
         echo [ERRORE] Compilazione fallita.
         pause
-        exit /b %ERRORLEVEL%
+        exit /b 1
     )
     echo Compilazione completata con successo!
     echo.
