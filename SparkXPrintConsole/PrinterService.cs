@@ -18,12 +18,12 @@ namespace SparkXPrintConsole
         private const int HeadBytes = 128 * 1024; // The largest thumbnails end after the first 50 KB
         private const int TailBytes = 160 * 1024;
         private const string NotAvailable = "N/D";
-
-        /// <summary>2024-01-01: the printer writes older dates until it gets the time from the network.</summary>
-        private const double FirstValidTime = 1704067200;
+        private const double FirstValidTime = JobIdentity.FirstValidTime;
         private const double ProgressToTellPace = 0.05;
         private const double ResumeToleranceSec = 120;
-        private static readonly CultureInfo Italian = CultureInfo.GetCultureInfo("it-IT");
+
+        /// <summary>Of the texts of the console, whatever the language of Windows.</summary>
+        public static readonly CultureInfo Italian = CultureInfo.GetCultureInfo("it-IT");
 
         private static readonly TimeSpan LiveTimeout = TimeSpan.FromSeconds(4);
         private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(10);
@@ -31,8 +31,9 @@ namespace SparkXPrintConsole
         private static readonly TimeSpan WholeFileTimeout = TimeSpan.FromMinutes(10);
         private static readonly HttpClient Http = new() { Timeout = Timeout.InfiniteTimeSpan };
 
-        private static readonly string CacheFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "history_cache.json");
-        private static readonly string BreakdownCacheFile = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "feature_breakdown_cache.json");
+        public const string HistoryFile = "history_cache.json";
+        private const string BreakdownCacheFile = "feature_breakdown_cache.json";
+        private static readonly JsonSerializerOptions FileFormat = new() { WriteIndented = true };
         private static readonly object BreakdownCacheLock = new();
         private static readonly ConcurrentDictionary<string, PrintJob> ActiveFiles = new();
         private static readonly ConcurrentDictionary<string, bool> ActiveFileRequests = new();
@@ -190,24 +191,16 @@ namespace SparkXPrintConsole
             return null;
         }
 
-        public static List<PrintJob> LoadCachedHistory()
+        /// <summary>The stored history, empty at the first start. Fails when its file is damaged, or cannot be read.</summary>
+        public static List<PrintJob> LoadHistory()
         {
-            try
-            {
-                if (File.Exists(CacheFile))
-                {
-                    var json = File.ReadAllText(CacheFile);
-                    var jobs = JsonSerializer.Deserialize<List<PrintJob>>(json);
-                    if (jobs != null)
-                    {
-                        // Only once: a second conversion would start from the values rounded by the first one
-                        if (!json.Contains("\"details_version\"")) jobs.ForEach(CompleteOldDetails);
-                        return jobs;
-                    }
-                }
-            }
-            catch { }
-            return new List<PrintJob>();
+            var json = UserData.Read(HistoryFile);
+            if (json == null) return new();
+
+            var jobs = JsonSerializer.Deserialize<List<PrintJob>>(json) ?? new();
+            // Only once: a second conversion would start from the values rounded by the first one
+            if (!json.Contains("\"details_version\"")) jobs.ForEach(CompleteOldDetails);
+            return jobs;
         }
 
         /// <summary>
@@ -238,55 +231,92 @@ namespace SparkXPrintConsole
             job.FanSpeed = GcodeSettings.JoinSlotValues(job.FanSpeed, job.Filaments.Select(slot => slot.Index).ToList());
         }
 
-        public static void SaveCachedHistory(List<PrintJob> jobs)
-        {
-            try
-            {
-                SafeFile.WriteAllText(CacheFile, JsonSerializer.Serialize(jobs, new JsonSerializerOptions { WriteIndented = true }));
-            }
-            catch { }
-        }
+        public static void SaveHistory(List<PrintJob> jobs) =>
+            UserData.Write(HistoryFile, JsonSerializer.Serialize(jobs, FileFormat));
 
         /// <summary>
-        /// Reads the history again, newest first. A known job keeps its details: the file it printed
-        /// may have been deleted, or replaced by another one with the same name.
+        /// Reads the history again, newest first. A known job keeps its details: the file it printed may have been
+        /// deleted, or replaced by another one with the same name. The ones that the printer no longer has stay, as archived.
         /// </summary>
         public static async Task<List<PrintJob>> SyncHistoryAsync(
-            string ip, int port, double costPerKg, IEnumerable<PrintJob> knownJobs)
+            string ip, int port, double costPerKg, IReadOnlyCollection<PrintJob> knownJobs)
         {
             var baseUrl = $"http://{ip}:{port}";
             var records = await FetchHistoryJobsAsync(baseUrl);
             var runningJobId = await FindRunningJobIdAsync(baseUrl, records);
-            var resumedJobs = FindResumedJobs(records);
 
-            var jobsWithDetails = knownJobs.Where(job => job.HasDetails).DistinctBy(job => job.JobId).ToDictionary(job => job.JobId);
-            PrintJob? FindKnownJob(JsonElement record)
-            {
-                var isKnown = jobsWithDetails.TryGetValue(GetString(record, "job_id"), out var job) &&
-                    job.Filename == GetString(record, "filename") &&
-                    // The IDs start again when the printer is reset. A date that was unknown can be known now
-                    (job.Timestamp < FirstValidTime || Math.Abs(job.Timestamp - GetJobTimes(record).start) < 1.0);
-                return isKnown ? job : null;
-            }
+            var identities = records.Select(GetIdentity).ToDictionary(identity => identity.JobId);
+            bool IsOnPrinter(PrintJob job) => identities.TryGetValue(job.JobId, out var identity) && job.Identity.IsStill(identity);
+            var knownById = knownJobs.Where(IsOnPrinter).ToLookup(job => job.JobId);
+            PrintJob? FindKnownJob(JsonElement record) => knownById[GetString(record, "job_id")].FirstOrDefault();
+            var archivedJobs = knownJobs.Where(job => !IsOnPrinter(job)).ToList();
 
             var filesToRead = records
                 .Where(record => FindKnownJob(record)?.DetailsVersion != DetailsVersion)
                 .Select(record => GetString(record, "filename"))
                 .Where(filename => filename.Length > 0)
                 .ToHashSet();
-            var readFiles = await ReadFilesAsync(ip, port, filesToRead);
+            var fileSizes = filesToRead.Count > 0 || archivedJobs.Count > 0 ? await FetchFileSizesAsync(baseUrl) : new();
+            var readFiles = await ReadFilesAsync(ip, port, filesToRead, fileSizes.Keys);
+
+            var resumedJobs = FindResumedJobs(records);
+            KeepArchivedLinks(resumedJobs, knownJobs.Where(IsOnPrinter).ToList(), archivedJobs);
 
             var breakdownCache = LoadFeatureBreakdownCache();
-            return records.Select(record =>
+            var jobs = records.Select(record =>
             {
                 var known = FindKnownJob(record);
                 var read = readFiles.GetValueOrDefault(GetString(record, "filename"));
-                var isReadBetter = known?.DetailsVersion != DetailsVersion && read?.DetailsVersion == DetailsVersion;
+                // A failed reading still tells something about a job without details
+                var isReadBetter = known?.DetailsVersion != DetailsVersion &&
+                    (read?.DetailsVersion == DetailsVersion || known is not { HasDetails: true });
 
-                var job = ((isReadBetter ? read : known ?? read) ?? new PrintJob()).Copy();
+                var job = ((isReadBetter ? read ?? known : known) ?? new PrintJob()).Copy();
+                job.Key = known?.Key ?? PrintJob.NewKey();
                 ApplyRecord(job, record, runningJobId, resumedJobs, costPerKg, breakdownCache);
                 return job;
-            }).ToList();
+            });
+            return jobs
+                .Concat(archivedJobs.Select(job => ArchiveJob(job, fileSizes, costPerKg, breakdownCache)))
+                .OrderByDescending(job => job.Timestamp)
+                .ToList();
+        }
+
+        /// <summary>A job that the printer no longer has in its history. Its file may still be there.</summary>
+        private static PrintJob ArchiveJob(
+            PrintJob known, Dictionary<string, double> fileSizes, double costPerKg,
+            Dictionary<string, FeatureBreakdownPercentCache> breakdownCache)
+        {
+            var job = known.Copy();
+            job.IsArchived = true;
+            if (job.Status == "in_progress")
+            {
+                job.Status = "interrupted"; // Nobody can tell how it ended
+                job.StatusLabel = GetStatusLabel(job.Status);
+            }
+
+            // Another file can have the same name
+            job.FileExists = fileSizes.TryGetValue(job.Filename, out var size) &&
+                (job.FileSizeMb == NotAvailable || job.FileSizeMb == FormatMegabytes((long)size));
+            SetUsage(job, job.FilamentG, job.FilamentMm / 1000.0, costPerKg, breakdownCache);
+            return job;
+        }
+
+        /// <summary>
+        /// Of a print and the one that resumes it, the printer may have lost only one. Without their link the time and the
+        /// filament of the first would be counted twice.
+        /// </summary>
+        private static void KeepArchivedLinks(
+            Dictionary<string, string> resumedJobs, List<PrintJob> jobsOnPrinter, List<PrintJob> archivedJobs)
+        {
+            var idsOnPrinter = jobsOnPrinter.Select(job => job.JobId).ToHashSet();
+            var archivedIds = archivedJobs.Select(job => job.JobId).ToHashSet();
+            foreach (var job in jobsOnPrinter)
+            {
+                // It continues that one even after the user deletes it
+                if (job.Resumes != null && !idsOnPrinter.Contains(job.Resumes)) resumedJobs[job.JobId] = job.Resumes;
+                if (job.ResumedBy != null && archivedIds.Contains(job.ResumedBy)) resumedJobs[job.ResumedBy] = job.JobId;
+            }
         }
 
         /// <summary>Reads the whole print history page by page, newest first.</summary>
@@ -340,15 +370,22 @@ namespace SparkXPrintConsole
             }
         }
 
+        /// <summary>Sizes in bytes of the files on the printer, by path.</summary>
+        private static async Task<Dictionary<string, double>> FetchFileSizesAsync(string baseUrl)
+        {
+            var json = await GetStringAsync($"{baseUrl}/server/files/list?root=gcodes", ReadTimeout);
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.GetProperty("result").EnumerateArray()
+                .DistinctBy(file => GetString(file, "path"))
+                .ToDictionary(file => GetString(file, "path"), file => GetNumber(file, "size"));
+        }
+
         /// <summary>Reads the details of the files, leaving out those that are no longer on the printer.</summary>
-        private static async Task<IReadOnlyDictionary<string, PrintJob>> ReadFilesAsync(string ip, int port, HashSet<string> filenames)
+        private static async Task<IReadOnlyDictionary<string, PrintJob>> ReadFilesAsync(
+            string ip, int port, HashSet<string> filenames, IReadOnlyCollection<string> pathsOnPrinter)
         {
             var details = new ConcurrentDictionary<string, PrintJob>();
-            if (filenames.Count == 0) return details;
-
-            var json = await GetStringAsync($"http://{ip}:{port}/server/files/list?root=gcodes", ReadTimeout);
-            using var doc = JsonDocument.Parse(json);
-            var paths = doc.RootElement.GetProperty("result").EnumerateArray().Select(file => GetString(file, "path")).ToHashSet();
+            var paths = pathsOnPrinter.ToHashSet();
             var pathsByName = paths.DistinctBy(path => Path.GetFileName(path)).ToDictionary(path => Path.GetFileName(path));
 
             var options = new ParallelOptions { MaxDegreeOfParallelism = ParallelFileReads };
@@ -514,6 +551,9 @@ namespace SparkXPrintConsole
             return (start, end);
         }
 
+        private static JobIdentity GetIdentity(JsonElement record) =>
+            new(GetString(record, "job_id"), GetString(record, "filename"), GetJobTimes(record).start);
+
         /// <summary>
         /// Prints resumed after a power cut or a shutdown: ID of the interrupted job by ID of the one that continues it.
         /// The printer opens a new record, whose time and filament include those of the interrupted job. What gives it
@@ -547,6 +587,7 @@ namespace SparkXPrintConsole
         {
             var (startTime, endTime) = GetJobTimes(record);
 
+            job.IsArchived = false;
             job.JobId = GetString(record, "job_id");
             job.Resumes = resumedJobs.GetValueOrDefault(job.JobId);
             job.ResumedBy = resumedJobs.FirstOrDefault(pair => pair.Value == job.JobId).Key;
@@ -573,7 +614,7 @@ namespace SparkXPrintConsole
             {
                 var delta = (job.PrintDuration - estimatedSec) / estimatedSec * 100.0;
                 job.DeltaPct = delta;
-                job.DeltaStr = (delta < 0 ? "-" : "+") + Math.Abs(delta).ToString("F1", CultureInfo.InvariantCulture) + "%";
+                job.DeltaStr = delta.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "%"; // Never "-0.0%"
             }
 
             // A print stopped before the first extrusion can log only its initial retraction
@@ -680,29 +721,42 @@ namespace SparkXPrintConsole
         {
             try
             {
-                if (File.Exists(BreakdownCacheFile))
-                {
-                    var json = File.ReadAllText(BreakdownCacheFile);
-                    var res = JsonSerializer.Deserialize<Dictionary<string, FeatureBreakdownPercentCache>>(json);
-                    if (res != null) return res;
-                }
+                return ReadFeatureBreakdownCache();
             }
-            catch { }
-            return new Dictionary<string, FeatureBreakdownPercentCache>();
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                return new(); // Every job has its own copy of what it needs
+            }
+        }
+
+        private static Dictionary<string, FeatureBreakdownPercentCache> ReadFeatureBreakdownCache()
+        {
+            var json = UserData.Read(BreakdownCacheFile);
+            try
+            {
+                return json == null ? new() : JsonSerializer.Deserialize<Dictionary<string, FeatureBreakdownPercentCache>>(json) ?? new();
+            }
+            catch (JsonException)
+            {
+                return new(); // The analyses can be made again
+            }
         }
 
         private static void AddToFeatureBreakdownCache(string key, FeatureBreakdownPercentCache entry)
         {
-            // Read again right before writing: another analysis may have ended in the meantime
             lock (BreakdownCacheLock)
             {
-                var cache = LoadFeatureBreakdownCache();
-                cache[key] = entry;
                 try
                 {
-                    SafeFile.WriteAllText(BreakdownCacheFile, JsonSerializer.Serialize(cache, new JsonSerializerOptions { WriteIndented = true }));
+                    // Read again right before writing: another analysis may have ended in the meantime
+                    var cache = ReadFeatureBreakdownCache();
+                    cache[key] = entry;
+                    UserData.Write(BreakdownCacheFile, JsonSerializer.Serialize(cache, FileFormat));
                 }
-                catch { }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                {
+                    // Without the other analyses this one must not take their place: only its job will remember it
+                }
             }
         }
 

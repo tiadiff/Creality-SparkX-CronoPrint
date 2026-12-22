@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Drawing;
 using System.Globalization;
 using System.IO;
@@ -36,6 +37,15 @@ namespace SparkXPrintConsole
         private bool _isSyncing = false;
         private bool _resyncRequested = false;
 
+        /// <summary>Until the stored history is read, the console must not save another one in its place.</summary>
+        private bool _isHistoryLoaded = false;
+
+        /// <summary>
+        /// Why the stored settings are not in use, null when they are. Until the user confirms the others, the console must
+        /// not save them.
+        /// </summary>
+        private string? _settingsError = null;
+
         /// <summary>Address of the poll that is waiting for its answer.</summary>
         private (string ip, int port)? _pollInFlight = null;
         private int _consecutivePollFailures = 0;
@@ -50,7 +60,7 @@ namespace SparkXPrintConsole
         /// <summary>Start of the pause that is still to be told.</summary>
         private DateTime? _pausedSince = null;
 
-        /// <summary>Notes that the user is writing, by the ID of their job.</summary>
+        /// <summary>Notes that the user is writing, by the key of their job.</summary>
         private readonly Dictionary<string, string> _unsavedNotes = new();
 
         /// <summary>It starts again at every key: when it ends, the user has stopped writing.</summary>
@@ -64,7 +74,7 @@ namespace SparkXPrintConsole
             ApplyDarkTitleBar();
             _desktop = new DesktopStatus(this);
             this.FormClosed += (s, e) => _desktop.Dispose();
-            _settings = AppSettings.Load();
+            LoadSettings();
 
             _pollTimer.Interval = Math.Max(1000, _settings.PollIntervalSeconds * 1000);
             _pollTimer.Tick += async (s, e) => await PollLiveStatusAsync();
@@ -163,9 +173,11 @@ namespace SparkXPrintConsole
         private async void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
         {
             // 1. First send cached history immediately so the user sees everything instantly
-            _currentJobs = PrinterService.LoadCachedHistory();
+            LoadHistory();
+            SaveNotes();
 
             var (notes, notesError) = ReadNotes();
+            var (maintenance, maintenanceError) = TryRead(MaintenancePlan.Load);
             var initPayload = new
             {
                 type = "init",
@@ -177,9 +189,13 @@ namespace SparkXPrintConsole
                 printerPort = _settings.PrinterPort,
                 pollInterval = _settings.PollIntervalSeconds,
                 notifyPrintEvents = _settings.NotifyPrintEvents,
-                viewMode = _settings.LastViewMode
+                viewMode = _settings.LastViewMode,
+                maintenance,
+                maintenanceError,
+                dataFolder = UserData.Folder
             };
             PostJsonToWeb(initPayload);
+            if (_settingsError != null) PostNotice(_settingsError, "error", "settings");
 
             // 2. Start polling timer for live print telemetries
             _pollTimer.Start();
@@ -201,9 +217,83 @@ namespace SparkXPrintConsole
             });
         }
 
-        /// <summary>An "info" goes away by itself, a "busy" with the next notice, an "error" when the user closes it.</summary>
-        private void PostNotice(string message, string kind = "info") =>
-            PostJsonToWeb(new { type = "notice", message, kind });
+        /// <summary>
+        /// Every source has one notice: the next one takes its place, and a null message removes it. An "info" goes away by
+        /// itself, a "busy" with the next notice, an "error" and a "summary" when the user closes them.
+        /// </summary>
+        private void PostNotice(string? message, string kind = "info", string source = "action") =>
+            PostJsonToWeb(new { type = "notice", message, kind, source });
+
+        private void LoadSettings()
+        {
+            try
+            {
+                _settings = AppSettings.Load();
+            }
+            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+            {
+                _settingsError = $"Impossibile leggere {UserData.PathOf(AppSettings.SettingsFile)}: la console usa le impostazioni iniziali, finché non le salvi di nuovo.";
+            }
+        }
+
+        private void SaveSettings()
+        {
+            if (_settingsError == null) SaveFile("settings", "Impostazioni non salvate", _settings.Save);
+        }
+
+        /// <summary>Only the first time that it can: while another program keeps the file busy, every sync tries again.</summary>
+        private void LoadHistory()
+        {
+            if (_isHistoryLoaded) return;
+
+            try
+            {
+                _currentJobs = ReadStoredHistory();
+                _isHistoryLoaded = true;
+                PostNotice(null, source: "history");
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                PostNotice(
+                    $"Impossibile leggere {UserData.PathOf(PrinterService.HistoryFile)}: forse è aperto in un altro programma. Finché non riesce a leggerlo, la console non salva lo storico.",
+                    "error", "history");
+            }
+        }
+
+        private List<PrintJob> ReadStoredHistory()
+        {
+            try
+            {
+                return PrinterService.LoadHistory();
+            }
+            catch (JsonException)
+            {
+                var damagedPath = UserData.SetAside(PrinterService.HistoryFile);
+                PostNotice(
+                    $"Lo storico della console era danneggiato: riparte da quello della stampante. Il file danneggiato è in {damagedPath}",
+                    "error", "history_damaged");
+                return new();
+            }
+        }
+
+        private void SaveHistory()
+        {
+            if (_isHistoryLoaded) SaveFile("history", "Storico non salvato", () => PrinterService.SaveHistory(_currentJobs));
+        }
+
+        /// <summary>A failure stays on screen until a later try succeeds, or the user closes its notice.</summary>
+        private void SaveFile(string source, string failure, Action save)
+        {
+            try
+            {
+                save();
+                PostNotice(null, source: source);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                PostNotice($"{failure} in {UserData.Folder}: {DescribeError(ex)}", "error", source);
+            }
+        }
 
         private async Task PollLiveStatusAsync()
         {
@@ -277,10 +367,12 @@ namespace SparkXPrintConsole
         /// <summary>To be called after every sync: the history tells how the print that was running ended.</summary>
         private void NotifyPrintEnd()
         {
-            var endedJob = _currentJobs.FirstOrDefault(job =>
-                job.JobId == _runningJob?.JobId && job.Filename == _runningJob.Filename && job.Status != "in_progress");
-            // Without its usage the printer has not closed the job yet
-            if (endedJob is { UsageRecorded: true })
+            var endedJob = _currentJobs.FirstOrDefault(job => job.Key == _runningJob?.Key && job.Status != "in_progress");
+            if (endedJob is { IsArchived: true })
+            {
+                _runningJob = null; // The printer has forgotten it: nobody can tell how it ended
+            }
+            else if (endedJob is { UsageRecorded: true }) // Without its usage the printer has not closed the job yet
             {
                 _runningJob = null;
                 if (_settings.NotifyPrintEvents) _desktop.NotifyPrintEnd(endedJob);
@@ -289,23 +381,41 @@ namespace SparkXPrintConsole
             _runningJob = _currentJobs.FirstOrDefault(job => job.Status == "in_progress") ?? _runningJob;
         }
 
-        /// <summary>IDs of the prints that ended since the last sync, for example while the console was closed.</summary>
+        /// <summary>Keys of the prints that ended since the last sync, for example while the console was closed.</summary>
         private List<string> FindEndedJobs(List<PrintJob> knownJobs, List<PrintJob> jobs)
         {
-            var knownById = knownJobs.ToLookup(job => job.JobId);
-            PrintJob? FindKnown(PrintJob job) => knownById[job.JobId]
-                .FirstOrDefault(known => known.IsSameRecord(job.JobId, job.Filename, job.Timestamp));
+            var knownByKey = knownJobs.ToLookup(job => job.Key);
+            var jobsOnPrinter = jobs.Where(job => !job.IsArchived).ToList();
 
             // At the first sync, or with another printer, the whole history is new
-            if (!jobs.Any(job => FindKnown(job) != null)) return new();
+            if (!jobsOnPrinter.Any(job => knownByKey.Contains(job.Key))) return new();
 
-            var endedJobIds = jobs
+            var endedJobKeys = jobsOnPrinter
                 .Where(job => job.Status != "in_progress" && job.ResumedBy == null)
-                .Where(job => FindKnown(job) is null or { Status: "in_progress" })
-                .Select(job => job.JobId)
+                .Where(job => knownByKey[job.Key].FirstOrDefault() is null or { Status: "in_progress" })
+                .Select(job => job.Key)
                 .ToList();
             // The end of the print that was running has its own notification
-            return endedJobIds.All(id => id == _runningJob?.JobId) ? new() : endedJobIds;
+            return endedJobKeys.All(key => key == _runningJob?.Key) ? new() : endedJobKeys;
+        }
+
+        /// <summary>The printer was reset, or somebody cleaned its history: the user has to know that nothing was lost.</summary>
+        private void TellArchivedJobs(List<PrintJob> knownJobs, List<PrintJob> jobs)
+        {
+            var archivedKeys = knownJobs.Where(job => job.IsArchived).Select(job => job.Key).ToHashSet();
+            var count = jobs.Count(job => job.IsArchived && !archivedKeys.Contains(job.Key));
+            if (count == 0)
+            {
+                // The printer can give its history back: what the notice says is no longer true
+                if (jobs.Any(job => !job.IsArchived && archivedKeys.Contains(job.Key))) PostNotice(null, source: "archive");
+                return;
+            }
+
+            PostNotice(
+                count == 1
+                    ? "Un lavoro non è più nello storico della stampante: la console lo conserva nell'archivio."
+                    : $"{count} lavori non sono più nello storico della stampante: la console li conserva nell'archivio.",
+                "summary", "archive");
         }
 
         /// <summary>The printer writes its history a moment after the change of state.</summary>
@@ -346,6 +456,7 @@ namespace SparkXPrintConsole
         {
             try
             {
+                LoadHistory();
                 string? notice = null;
                 var address = PrinterAddress;
 
@@ -369,7 +480,7 @@ namespace SparkXPrintConsole
                     {
                         address.ip = foundIp;
                         _settings.PrinterIp = foundIp;
-                        _settings.Save();
+                        SaveSettings();
                         PostSettings();
                         notice = $"Stampante trovata all'indirizzo {foundIp}: configurazione aggiornata.";
                         ForgetLiveStatus();
@@ -382,9 +493,13 @@ namespace SparkXPrintConsole
                 var jobs = await Task.Run(() => PrinterService.SyncHistoryAsync(address.ip, address.port, costPerKg, knownJobs));
                 if (address != PrinterAddress) return;
 
-                var endedJobIds = FindEndedJobs(knownJobs, jobs);
+                // The user may have deleted some of them in the meantime
+                var currentKeys = _currentJobs.Select(job => job.Key).ToHashSet();
+                jobs.RemoveAll(job => job.IsArchived && !currentKeys.Contains(job.Key));
+
+                var endedJobKeys = FindEndedJobs(knownJobs, jobs);
                 _currentJobs = jobs;
-                PrinterService.SaveCachedHistory(_currentJobs);
+                SaveHistory();
                 NotifyPrintEnd();
                 var (notes, notesError) = ReadNotes();
                 PostJsonToWeb(new
@@ -393,9 +508,10 @@ namespace SparkXPrintConsole
                     jobs = _currentJobs,
                     notes,
                     notesError,
-                    endedJobIds,
+                    endedJobKeys,
                     notice
                 });
+                TellArchivedJobs(knownJobs, jobs);
             }
             catch (Exception ex)
             {
@@ -403,16 +519,23 @@ namespace SparkXPrintConsole
             }
         }
 
-        /// <summary>Notes by the ID of their job, or why their file cannot be read.</summary>
+        /// <summary>Notes by the key of their job, or why their file cannot be read.</summary>
         private (Dictionary<string, string>? notes, string? error) ReadNotes()
+        {
+            var (notes, error) = TryRead(() => JobNotes.Find(_currentJobs));
+            return (notes, error == null ? null : $"Note personali non lette: {error}");
+        }
+
+        /// <summary>What the user wrote, or why it cannot be read.</summary>
+        private static (T? content, string? error) TryRead<T>(Func<T> read) where T : class
         {
             try
             {
-                return (JobNotes.Find(_currentJobs), null);
+                return (read(), null);
             }
             catch (InvalidDataException ex)
             {
-                return (null, $"Note personali non lette: {ex.Message}");
+                return (null, ex.Message);
             }
         }
 
@@ -420,25 +543,45 @@ namespace SparkXPrintConsole
         private void SaveNotes()
         {
             _noteTimer.Stop();
-            foreach (var (jobId, text) in _unsavedNotes) SaveNote(jobId, text);
+            foreach (var (jobKey, text) in _unsavedNotes) SaveNote(jobKey, text);
             _unsavedNotes.Clear();
         }
 
         /// <summary>Always answers with "note_saved", because the page keeps the text until it knows that it is safe.</summary>
-        private void SaveNote(string jobId, string text)
+        private void SaveNote(string jobKey, string text)
         {
             string? error = null;
             try
             {
-                var job = _currentJobs.FirstOrDefault(j => j.JobId == jobId)
-                    ?? throw new InvalidOperationException("la stampa non è più nello storico.");
+                var job = FindJob(jobKey) ?? throw new InvalidOperationException("la stampa non è più nello storico.");
                 JobNotes.Save(job, text);
             }
             catch (Exception ex)
             {
                 error = DescribeError(ex);
             }
-            PostJsonToWeb(new { type = "note_saved", jobId, text, error });
+            PostJsonToWeb(new { type = "note_saved", jobKey, text, error });
+        }
+
+        private PrintJob? FindJob(string jobKey) => _currentJobs.FirstOrDefault(job => job.Key == jobKey);
+
+        /// <summary>With their notes. Only the archived ones: a sync would bring the others back.</summary>
+        private void DeleteArchivedJobs(IEnumerable<string> jobKeys)
+        {
+            SaveNotes();
+            var keys = jobKeys.ToHashSet();
+            var deletedJobs = _currentJobs.Where(job => job.IsArchived && keys.Contains(job.Key)).ToList();
+            JobNotes.Delete(deletedJobs);
+
+            // A sync may be reading the old list
+            _currentJobs = _currentJobs.Except(deletedJobs).ToList();
+            SaveHistory();
+
+            var (notes, notesError) = ReadNotes();
+            PostJsonToWeb(new { type = "jobs_deleted", jobs = _currentJobs, notes, notesError });
+            PostNotice(deletedJobs.Count == 1
+                ? "Eliminato 1 lavoro dall'archivio."
+                : $"Eliminati {deletedJobs.Count} lavori dall'archivio.");
         }
 
         private void PostSyncFailed(string reason)
@@ -449,11 +592,11 @@ namespace SparkXPrintConsole
             PostJsonToWeb(new { type = "sync_failed", message });
         }
 
-        private async Task SendBreakdownAsync(string jobId)
+        private async Task SendBreakdownAsync(string jobKey)
         {
             PrintFeatureBreakdown? breakdown = null;
             string? printerError = null;
-            var job = _currentJobs.FirstOrDefault(j => j.JobId == jobId);
+            var job = FindJob(jobKey);
             if (job != null)
             {
                 var address = PrinterAddress;
@@ -469,11 +612,11 @@ namespace SparkXPrintConsole
             }
 
             // A sync may have replaced the list during the analysis
-            var currentJob = _currentJobs.FirstOrDefault(j => j.JobId == jobId);
+            var currentJob = FindJob(jobKey);
             if (breakdown != null && currentJob != null)
             {
                 currentJob.Breakdown = breakdown;
-                PrinterService.SaveCachedHistory(_currentJobs);
+                SaveHistory();
                 // The page shows the breakdown of the print in progress from its live status
                 if (currentJob.Status == "in_progress") await PollLiveStatusAsync();
             }
@@ -481,7 +624,7 @@ namespace SparkXPrintConsole
             PostJsonToWeb(new
             {
                 type = "breakdown_ready",
-                jobId,
+                jobKey,
                 breakdown,
                 error = breakdown == null
                     ? $"Analisi non riuscita: {printerError ?? "il G-Code di questa stampa non è più sulla stampante, o è stato sostituito."}"
@@ -504,11 +647,12 @@ namespace SparkXPrintConsole
             }
             catch (Exception ex)
             {
-                System.Diagnostics.Debug.WriteLine($"WebMessage error: {ex}");
+                Debug.WriteLine($"WebMessage error: {ex}");
                 var failure = action switch
                 {
                     "download_gcode" => "Download non riuscito",
                     "export_csv" => "Esportazione non riuscita",
+                    "delete_jobs" => "Eliminazione non riuscita",
                     _ => "Operazione non riuscita"
                 };
                 PostNotice($"{failure}: {DescribeError(ex)}", "error");
@@ -532,9 +676,12 @@ namespace SparkXPrintConsole
                     break;
 
                 case "export_csv":
-                    var jobsById = _currentJobs.ToLookup(job => job.JobId);
-                    var shownIds = message.GetProperty("jobIds").EnumerateArray().Select(id => id.GetString() ?? "");
-                    ExportJobsToCsv(shownIds.SelectMany(id => jobsById[id]).ToList());
+                    var jobsByKey = _currentJobs.ToLookup(job => job.Key);
+                    ExportJobsToCsv(ReadJobKeys(message).SelectMany(key => jobsByKey[key]).ToList());
+                    break;
+
+                case "delete_jobs":
+                    DeleteArchivedJobs(ReadJobKeys(message));
                     break;
 
                 case "test_notification":
@@ -553,7 +700,8 @@ namespace SparkXPrintConsole
                     _settings.CostPerKg = message.GetProperty("costPerKg").GetDouble();
                     _settings.PollIntervalSeconds = message.GetProperty("pollInterval").GetInt32();
                     _settings.NotifyPrintEvents = message.GetProperty("notifyPrintEvents").GetBoolean();
-                    _settings.Save();
+                    _settingsError = null;
+                    SaveSettings();
 
                     _pollTimer.Interval = Math.Max(1000, _settings.PollIntervalSeconds * 1000);
                     ForgetLiveStatus();
@@ -563,25 +711,38 @@ namespace SparkXPrintConsole
 
                 case "cost_changed":
                     _settings.CostPerKg = message.GetProperty("costPerKg").GetDouble();
-                    _settings.Save();
+                    SaveSettings();
                     break;
 
                 case "view_changed":
                     _settings.LastViewMode = message.GetProperty("viewMode").GetString() ?? _settings.LastViewMode;
-                    _settings.Save();
+                    SaveSettings();
+                    break;
+
+                case "maintenance_changed":
+                    var tasks = message.GetProperty("tasks").Deserialize<List<MaintenanceTask>>() ?? new();
+                    SaveFile("maintenance", "Manutenzione non salvata", () => MaintenancePlan.Save(tasks));
+                    break;
+
+                case "open_data_folder":
+                    Directory.CreateDirectory(UserData.Folder);
+                    Process.Start(new ProcessStartInfo(UserData.Folder) { UseShellExecute = true })?.Dispose();
                     break;
 
                 case "note_changed":
-                    _unsavedNotes[message.GetProperty("jobId").GetString() ?? ""] = message.GetProperty("text").GetString() ?? "";
+                    _unsavedNotes[message.GetProperty("jobKey").GetString() ?? ""] = message.GetProperty("text").GetString() ?? "";
                     _noteTimer.Stop();
                     _noteTimer.Start();
                     break;
 
                 case "get_breakdown":
-                    await SendBreakdownAsync(message.GetProperty("jobId").GetString() ?? "");
+                    await SendBreakdownAsync(message.GetProperty("jobKey").GetString() ?? "");
                     break;
             }
         }
+
+        private static IEnumerable<string> ReadJobKeys(JsonElement message) =>
+            message.GetProperty("jobKeys").EnumerateArray().Select(key => key.GetString() ?? "");
 
         private async Task ReprintAsync(string filename)
         {
@@ -668,7 +829,7 @@ namespace SparkXPrintConsole
                     Recorded(j.FilamentG.ToString("0.##", culture)), Recorded(j.FilamentM.ToString("0.##", culture)),
                     Recorded(cost.ToString("F2", culture)), j.FilamentType, j.FilamentName,
                     j.NozzleTemp, j.BedTemp, j.OuterWallSpeed, j.TravelSpeed,
-                    notes.GetValueOrDefault(j.JobId, "")
+                    notes.GetValueOrDefault(j.Key, "")
                 };
             });
 

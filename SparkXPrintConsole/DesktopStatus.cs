@@ -1,6 +1,5 @@
 using System;
 using System.Drawing;
-using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows.Forms;
 
@@ -69,8 +68,8 @@ namespace SparkXPrintConsole
             };
             // "Arresto Klipper" tells something more, "Interrotta" does not
             var reason = title.EndsWith(job.StatusLabel, StringComparison.OrdinalIgnoreCase) ? "" : job.StatusLabel;
-            var grams = job.FilamentG.ToString("0.#", CultureInfo.InvariantCulture);
-            var cost = job.FilamentCostEur.ToString("F2", CultureInfo.InvariantCulture);
+            var grams = job.FilamentG.ToString("0.#", PrinterService.Italian);
+            var cost = job.FilamentCostEur.ToString("F2", PrinterService.Italian);
 
             Notify(
                 title,

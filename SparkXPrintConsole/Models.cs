@@ -3,16 +3,38 @@ using System.Text.Json.Serialization;
 
 namespace SparkXPrintConsole
 {
+    /// <summary>What tells a job of the printer from another one: the IDs start again when the printer is reset.</summary>
+    public readonly record struct JobIdentity(string JobId, string Filename, double Timestamp)
+    {
+        /// <summary>2024-01-01: the printer writes older dates until it gets the time from the network.</summary>
+        public const double FirstValidTime = 1704067200;
+
+        /// <summary>
+        /// To be asked to the one that was stored first: a start that was unknown can be known now, not the contrary.
+        /// </summary>
+        public bool IsStill(JobIdentity current) =>
+            JobId == current.JobId &&
+            (Timestamp >= FirstValidTime ? Math.Abs(Timestamp - current.Timestamp) < 1.0 : Filename == current.Filename);
+    }
+
     public class PrintJob
     {
         /// <summary>1.75 mm PLA (1.24 g/cm3), for the files that do not tell their own weight.</summary>
         public const double DefaultGramsPerMeter = Math.PI * 0.875 * 0.875 * 1.24;
+
+        /// <summary>Of the console, for the jobs that the printer gave the same ID before and after a reset.</summary>
+        [JsonPropertyName("key")]
+        public string Key { get; set; } = NewKey();
 
         [JsonPropertyName("job_id")]
         public string JobId { get; set; } = "";
 
         [JsonPropertyName("filename")]
         public string Filename { get; set; } = "";
+
+        /// <summary>True when the job is no longer in the history of the printer: only the console remembers it.</summary>
+        [JsonPropertyName("is_archived")]
+        public bool IsArchived { get; set; }
 
         /// <summary>False when the G-Code is no longer on the printer.</summary>
         [JsonPropertyName("file_exists")]
@@ -216,15 +238,12 @@ namespace SparkXPrintConsole
         [JsonIgnore]
         public bool HasDetails => DetailsVersion > 0 || LayerHeight != "N/D";
 
-        public PrintJob Copy() => (PrintJob)MemberwiseClone();
+        [JsonIgnore]
+        public JobIdentity Identity => new(JobId, Filename, Timestamp);
 
-        /// <summary>
-        /// The IDs start again when the printer is reset, so the file and the start have to match too. The start is 0
-        /// until the printer knows the time.
-        /// </summary>
-        public bool IsSameRecord(string jobId, string filename, double timestamp) =>
-            JobId == jobId && Filename == filename &&
-            (Timestamp <= 0 || timestamp <= 0 || Math.Abs(Timestamp - timestamp) < 1.0);
+        public static string NewKey() => Guid.NewGuid().ToString("N");
+
+        public PrintJob Copy() => (PrintJob)MemberwiseClone();
     }
 
     public class LivePrinterStatus

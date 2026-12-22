@@ -14,47 +14,40 @@ static class Program
     [STAThread]
     static void Main()
     {
-        if (ShowOpenConsole()) return;
-
         // To customize application configuration such as set high DPI settings or default font,
         // see https://aka.ms/applicationconfiguration.
         ApplicationConfiguration.Initialize();
+
+        for (var i = 0; i < MaxChecks && !UserData.TryLock(); i++)
+        {
+            if (ShowOpenConsole()) return;
+            Thread.Sleep(CheckPause); // It is still opening, or closing
+        }
         Application.Run(new MainForm());
     }
 
-    /// <summary>
-    /// Shows the console that is already open, if there is one: two of them would write the same files,
-    /// and tell the end of every print twice.
-    /// </summary>
+    /// <summary>Shows the console that is already working on the same data. False when it has no window.</summary>
     private static bool ShowOpenConsole()
     {
-        for (var i = 0; i < MaxChecks && FindOlderInstance() is { } console; i++)
+        using var console = UserData.FindOwner();
+        try
         {
-            if (console.MainWindowHandle != IntPtr.Zero)
-            {
-                DesktopStatus.BringToFront(console.MainWindowHandle);
-                return true;
-            }
-            Thread.Sleep(CheckPause); // It is still opening, or closing
-        }
-        return false;
-    }
+            if (console == null || console.MainWindowHandle == IntPtr.Zero) return false;
 
-    /// <summary>The same program, started before this one. A copy in another folder has files of its own.</summary>
-    private static Process? FindOlderInstance()
-    {
-        using var current = Process.GetCurrentProcess();
-        return Process.GetProcessesByName(current.ProcessName).FirstOrDefault(other =>
+            // Another copy of the program, for example the version before this one
+            var path = console.MainModule?.FileName;
+            if (path != null && !string.Equals(path, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase))
+            {
+                MessageBox.Show(
+                    $"È già aperta un'altra copia della console:\n{path}\n\nUsa gli stessi dati di questa: chiudila, poi riapri questa.",
+                    DesktopStatus.DefaultTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
+            }
+            DesktopStatus.BringToFront(console.MainWindowHandle);
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or Win32Exception)
         {
-            try
-            {
-                return string.Equals(other.MainModule?.FileName, Environment.ProcessPath, StringComparison.OrdinalIgnoreCase)
-                    && (other.StartTime, other.Id).CompareTo((current.StartTime, current.Id)) < 0;
-            }
-            catch (Exception ex) when (ex is Win32Exception or InvalidOperationException)
-            {
-                return false; // Of another user, or closed in the meantime
-            }
-        });
+            return false; // Closed in the meantime, or of an administrator
+        }
     }
 }

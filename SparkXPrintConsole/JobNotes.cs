@@ -1,16 +1,13 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
+using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace SparkXPrintConsole
 {
-    /// <summary>
-    /// Notes of the user about the prints. The printer cannot give them back, so they stay in the profile of the user:
-    /// a new version of the console, unzipped in another folder, still finds them.
-    /// </summary>
+    /// <summary>Notes of the user about the prints: nobody else could give them back.</summary>
     public static class JobNotes
     {
         private sealed record JobNote(
@@ -19,11 +16,10 @@ namespace SparkXPrintConsole
             [property: JsonPropertyName("timestamp")] double Timestamp,
             [property: JsonPropertyName("note")] string Text)
         {
-            public bool IsAbout(PrintJob job) => job.IsSameRecord(JobId, Filename, Timestamp);
+            public bool IsAbout(PrintJob job) => new JobIdentity(JobId, Filename, Timestamp).IsStill(job.Identity);
         }
 
-        private static readonly string NotesPath = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SparkXPrintConsole", "job_notes.json");
+        private const string NotesFile = "job_notes.json";
 
         private static readonly JsonSerializerOptions FileFormat = new()
         {
@@ -31,14 +27,16 @@ namespace SparkXPrintConsole
             Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
         };
 
-        /// <summary>Notes about the given jobs, by the ID of the job.</summary>
+        /// <summary>Notes about the given jobs, by the key of the job.</summary>
         public static Dictionary<string, string> Find(IEnumerable<PrintJob> jobs)
         {
-            var jobsById = jobs.ToLookup(job => job.JobId);
-            return Load()
-                .Where(note => jobsById[note.JobId].Any(note.IsAbout))
-                .DistinctBy(note => note.JobId)
-                .ToDictionary(note => note.JobId, note => note.Text);
+            var notesById = Load().ToLookup(note => note.JobId);
+            var notes = new Dictionary<string, string>();
+            foreach (var job in jobs)
+            {
+                if (notesById[job.JobId].FirstOrDefault(note => note.IsAbout(job)) is { } note) notes[job.Key] = note.Text;
+            }
+            return notes;
         }
 
         /// <summary>Replaces the note about a job. An empty text deletes it.</summary>
@@ -47,23 +45,18 @@ namespace SparkXPrintConsole
             var notes = Load();
             notes.RemoveAll(note => note.IsAbout(job));
             if (!string.IsNullOrWhiteSpace(text)) notes.Add(new JobNote(job.JobId, job.Filename, job.Timestamp, text));
-
-            Directory.CreateDirectory(Path.GetDirectoryName(NotesPath)!);
-            SafeFile.WriteAllText(NotesPath, JsonSerializer.Serialize(notes, FileFormat));
+            Store(notes);
         }
 
-        private static List<JobNote> Load()
+        public static void Delete(IReadOnlyCollection<PrintJob> jobs)
         {
-            try
-            {
-                if (!File.Exists(NotesPath)) return new();
-                return JsonSerializer.Deserialize<List<JobNote>>(File.ReadAllText(NotesPath)) ?? new();
-            }
-            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
-            {
-                // Taking an unreadable file for an empty one would lose every note at the next save
-                throw new InvalidDataException($"impossibile leggere {NotesPath}.", ex);
-            }
+            var notes = Load();
+            if (notes.RemoveAll(note => jobs.Any(note.IsAbout)) > 0) Store(notes);
         }
+
+        private static void Store(List<JobNote> notes) =>
+            UserData.Write(NotesFile, JsonSerializer.Serialize(notes, FileFormat));
+
+        private static List<JobNote> Load() => UserData.ReadJson<List<JobNote>>(NotesFile) ?? new();
     }
 }

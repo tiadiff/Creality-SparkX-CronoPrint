@@ -6,9 +6,9 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>1.3.0</Version>
-    <AssemblyVersion>1.3.0.0</AssemblyVersion>
-    <FileVersion>1.3.0.0</FileVersion>
+    <Version>1.4.0</Version>
+    <AssemblyVersion>1.4.0.0</AssemblyVersion>
+    <FileVersion>1.4.0.0</FileVersion>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyTitle>SparkX i7 Console</AssemblyTitle>
   </PropertyGroup>
@@ -32,7 +32,8 @@
   </Target>
 
   <!-- The ZIP of a release: dotnet build SparkXPrintConsole -c Release -t:ReleaseZip
-       The output folder is where the console also keeps its settings and the history, so it is not the one to zip -->
+       The output folder can still have the settings and the history that the console kept there before 1.4.0, so it
+       is not the one to zip -->
   <Target Name="ReleaseZip">
     <PropertyGroup>
       <ReleaseFolder>$(MSBuildProjectDirectory)\obj\ReleaseZip\</ReleaseFolder>

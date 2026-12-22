@@ -1,11 +1,11 @@
-using System;
-using System.IO;
 using System.Text.Json;
 
 namespace SparkXPrintConsole
 {
     public class AppSettings
     {
+        public const string SettingsFile = "appsettings.json";
+
         public string PrinterIp { get; set; } = "192.168.78.50";
         public int PrinterPort { get; set; } = 7125;
         public double CostPerKg { get; set; } = 20.0;
@@ -13,33 +13,14 @@ namespace SparkXPrintConsole
         public string LastViewMode { get; set; } = "list";
         public bool NotifyPrintEvents { get; set; } = true;
 
-        private static readonly string SettingsPath = Path.Combine(
-            AppDomain.CurrentDomain.BaseDirectory, "appsettings.json");
-
+        /// <summary>The stored settings, or the initial ones. Fails when their file is damaged, or cannot be read.</summary>
         public static AppSettings Load()
         {
-            try
-            {
-                if (File.Exists(SettingsPath))
-                {
-                    var json = File.ReadAllText(SettingsPath);
-                    var settings = JsonSerializer.Deserialize<AppSettings>(json);
-                    if (settings != null) return settings;
-                }
-            }
-            catch { }
-            return new AppSettings();
+            var json = UserData.Read(SettingsFile);
+            return json == null ? new() : JsonSerializer.Deserialize<AppSettings>(json) ?? new();
         }
 
-        public void Save()
-        {
-            try
-            {
-                var json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
-                SafeFile.WriteAllText(SettingsPath, json);
-            }
-            catch { }
-        }
+        public void Save() =>
+            UserData.Write(SettingsFile, JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true }));
     }
 }
-

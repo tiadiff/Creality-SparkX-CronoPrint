@@ -105,6 +105,10 @@
             color: var(--fg-white);
         }
 
+        .print-date {
+            display: none;
+        }
+
         .conn-pill {
             font-family: var(--font-mono);
             font-size: 13px;
@@ -226,6 +230,18 @@
         .btn-green:hover {
             background: rgba(16, 185, 129, 0.2);
             border-color: var(--green);
+            color: var(--fg-white);
+        }
+
+        .btn-amber {
+            background: rgba(245, 158, 11, 0.15);
+            color: #fbbf24;
+            border-color: #f59e0b;
+        }
+
+        .btn-amber:hover {
+            background: rgba(245, 158, 11, 0.25);
+            border-color: #fbbf24;
             color: var(--fg-white);
         }
 
@@ -1619,7 +1635,8 @@
         }
 
         .drawer-panel:focus,
-        .camera-modal-content:focus {
+        .camera-modal-content:focus,
+        .settings-modal:focus {
             outline: none;
         }
 
@@ -1960,6 +1977,37 @@
             accent-color: var(--green);
         }
 
+        /* A text with the button for what it tells */
+        .form-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            gap: 0.75rem;
+            font-size: 13px;
+            color: var(--fg-muted);
+        }
+
+        .form-row + .form-row {
+            margin-top: 8px;
+        }
+
+        .form-row span {
+            min-width: 0;
+            overflow-wrap: anywhere;
+        }
+
+        .form-row .btn {
+            flex-shrink: 0;
+        }
+
+        .archive-box {
+            margin-top: 0.85rem;
+            padding: 0.6rem 0.85rem;
+            background: var(--bg-base);
+            border: 1px solid var(--border);
+            border-radius: 4px;
+        }
+
         .form-message {
             min-height: 1.5em;
             font-size: 13px;
@@ -1981,6 +2029,65 @@
             margin-top: 0.75rem;
             padding-top: 0.85rem;
             border-top: 1px solid var(--border-faint);
+        }
+
+        .maintenance-modal {
+            max-width: 640px;
+        }
+
+        .task-row {
+            padding: 0.9rem 0;
+            border-bottom: 1px solid var(--border-faint);
+        }
+
+        .task-row:last-child {
+            border-bottom: none;
+        }
+
+        .task-line {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 0.65rem;
+            font-size: 13px;
+            color: var(--fg-muted);
+        }
+
+        .task-line:last-child {
+            justify-content: space-between;
+            margin-top: 8px;
+        }
+
+        .task-line > .form-input {
+            flex: 1;
+            min-width: 200px;
+        }
+
+        .task-line label {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .task-line label .form-input {
+            width: auto;
+        }
+
+        .task-line input[type="number"] {
+            max-width: 84px;
+        }
+
+        .task-row .ranking-bar {
+            margin-top: 8px;
+        }
+
+        .task-row.due .ranking-bar div {
+            background: #f59e0b;
+        }
+
+        .task-row.due .task-state {
+            color: #fbbf24;
+            font-weight: 600;
         }
 
         /* Too narrow for the table: it scrolls in a box of its own, with both scrollbars always at hand */
@@ -2149,6 +2256,12 @@
 
             .brand-name {
                 font-size: 8.5pt;
+            }
+
+            .print-date {
+                display: inline;
+                font-size: 7pt;
+                color: var(--fg-muted);
             }
 
             .telemetry-summary {
@@ -2527,6 +2640,7 @@
             <div class="brand-cluster">
                 <span class="brand-name">SPARKX i7 TELEMETRY</span>
                 <span class="conn-pill offline" id="connPill"><span class="conn-dot"></span><span id="connText">CONNESSIONE…</span></span>
+                <span class="print-date" id="printDate"></span>
             </div>
 
             <!-- Integrated Telemetry Strip -->
@@ -2545,16 +2659,17 @@
                 </div>
                 <div class="stat-pill">
                     <span class="stat-label">Filamento:</span>
-                    <span class="stat-num" id="stat-filament">0.00 kg</span>
+                    <span class="stat-num" id="stat-filament">0,00 kg</span>
                 </div>
                 <div class="stat-pill">
                     <span class="stat-label">Spesa:</span>
-                    <span class="stat-num green" id="stat-total-cost">€0.00</span>
+                    <span class="stat-num green" id="stat-total-cost">€0,00</span>
                 </div>
             </div>
 
             <div class="header-actions">
                 <button class="btn host-only" onclick="triggerSync()" id="btnSync">Aggiorna (F5)</button>
+                <button class="btn host-only" onclick="openMaintenance()" id="btnMaintenance">Manutenzione</button>
                 <button class="btn host-only" onclick="openSettings()">Impostazioni</button>
                 <button class="btn" onclick="exportCsv()" title="Esporta i lavori mostrati, nello stesso ordine">Esporta CSV</button>
                 <button class="btn btn-green" onclick="window.print()">Stampa PDF</button>
@@ -2753,6 +2868,13 @@
                     placeholder="Com'è andata, cosa cambiare la prossima volta..."></textarea>
             </div>
 
+            <div class="host-only" id="archiveBox" hidden>
+                <div class="archive-box form-row">
+                    <span>Non è più nello storico della stampante: questo lavoro lo ricorda solo la console.</span>
+                    <button class="btn" onclick="deleteCurrentJob()">Elimina dalla console</button>
+                </div>
+            </div>
+
             <div id="modalDetails"></div>
         </div>
     </div>
@@ -2809,6 +2931,18 @@
                 <button type="button" class="btn" onclick="sendToHost('test_notification')">Prova avviso</button>
             </div>
 
+            <div class="form-group">
+                <span class="form-label">Dati della console</span>
+                <div class="form-row">
+                    <span id="dataFolderText"></span>
+                    <button type="button" class="btn" onclick="sendToHost('open_data_folder')">Apri cartella</button>
+                </div>
+                <div class="form-row" id="archiveRow">
+                    <span id="archiveText"></span>
+                    <button type="button" class="btn" onclick="deleteArchive()">Elimina archivio</button>
+                </div>
+            </div>
+
             <div class="form-message" id="settingsMessage" role="status"></div>
 
             <div class="settings-footer">
@@ -2816,6 +2950,24 @@
                 <button type="submit" class="btn btn-green">Salva Configurazione</button>
             </div>
         </form>
+    </div>
+
+    <!-- Maintenance Modal -->
+    <div class="overlay settings-overlay" id="maintenanceModal" hidden>
+        <div class="settings-modal maintenance-modal" role="dialog" aria-modal="true" aria-labelledby="maintenanceTitle" tabindex="-1">
+            <div class="settings-header">
+                <div class="settings-title" id="maintenanceTitle">MANUTENZIONE</div>
+                <button type="button" class="drawer-close" onclick="closeOverlay()" aria-label="Chiudi">&times;</button>
+            </div>
+
+            <div class="stats-note">Le ore sono quelle di stampa dall'ultima volta, contate nello storico. Gli intervalli sono solo indicativi, non di Creality: adattali a come usi la stampante, e dai la precedenza agli avvisi che mostra lei, come quello di lubrificare gli assi.</div>
+            <div id="maintenanceList"></div>
+
+            <div class="settings-footer">
+                <button type="button" class="btn" id="btnAddTask" onclick="addTask()">Aggiungi voce</button>
+                <button type="button" class="btn btn-green" onclick="closeOverlay()">Chiudi</button>
+            </div>
+        </div>
     </div>
 
     <!-- Outcomes told by the host -->
@@ -2827,7 +2979,7 @@
 
         let allJobs = [];
         let shownJobs = []; // What the filters keep, in the chosen order
-        let searchTexts = new Map(); // What the search box looks into, by job_id
+        let searchTexts = new Map(); // What the search box looks into, by key of the job
         let currentStatusFilter = 'all';
         let currentView = 'list';
         let costPerKg = 20.0;
@@ -2837,15 +2989,18 @@
         let notifyPrintEvents = true;
         let isSyncing = false;
         let activeLiveStatus = null;
-        let selectedJobId = null;
+        let selectedKey = null;
         const pendingBreakdowns = new Set();
         const breakdownErrors = new Map();
         let analysis = null; // Of the missing G-Codes, while it runs: the job of the moment, the ones waiting and the outcomes
         const pickedRows = {}; // The row chosen in a ranking of the statistics, by kind of ranking
         const expandedRankings = new Set();
-        let notes = new Map(); // The personal notes that the console keeps, by job_id
+        let notes = new Map(); // The personal notes that the console keeps, by key of the job
         const unsavedNotes = new Map(); // The ones whose last change the console has not confirmed yet
-        let endedJobIds = []; // Told by the notice that is still open
+        let endedJobKeys = []; // Told by the notice that is still open
+        let maintenance = []; // What to do every so many hours of print
+        let maintenanceError = null; // Why the console cannot read it
+        let dataFolder = ''; // Where the console keeps its files
 
         const byId = id => document.getElementById(id);
 
@@ -2919,6 +3074,10 @@
 
         const HOST_MESSAGES = {
             init(msg) {
+                dataFolder = msg.dataFolder;
+                maintenance = msg.maintenance ?? [];
+                maintenanceError = msg.maintenanceError && `Manutenzione non letta: ${msg.maintenanceError}`;
+                showNotice('maintenance', maintenanceError, 'error');
                 applySettings(msg);
                 showView(msg.viewMode);
                 showJobs(msg);
@@ -2935,27 +3094,31 @@
                 setSyncing(false);
                 showNotice('sync', msg.notice);
                 showJobs(msg);
-                showEndedJobs(msg.endedJobIds);
+                showEndedJobs(msg.endedJobKeys);
+            },
+            jobs_deleted(msg) {
+                showJobs(msg);
+                for (const key of unsavedNotes.keys()) if (!findJob(key)) unsavedNotes.delete(key);
             },
             sync_failed(msg) {
                 setSyncing(false);
                 showNotice('sync', msg.message, 'error');
             },
             notice(msg) {
-                showNotice('action', msg.message, msg.kind);
+                showNotice(msg.source, msg.message, msg.kind);
             },
             live_status(msg) {
                 updateLiveStatus(msg.status);
             },
             breakdown_ready(msg) {
-                pendingBreakdowns.delete(msg.jobId);
-                if (msg.error) breakdownErrors.set(msg.jobId, msg.error);
-                const job = findJob(msg.jobId);
+                pendingBreakdowns.delete(msg.jobKey);
+                if (msg.error) breakdownErrors.set(msg.jobKey, msg.error);
+                const job = findJob(msg.jobKey);
                 if (job && msg.breakdown) job.breakdown = msg.breakdown;
 
-                if (msg.jobId === analysis?.current) goOnWithAnalysis(msg);
+                if (msg.jobKey === analysis?.current.key) goOnWithAnalysis(msg);
                 else filterJobs();
-                if (msg.jobId === selectedJobId) refreshInspector();
+                if (msg.jobKey === selectedKey) refreshInspector();
             },
             note_saved(msg) {
                 confirmNote(msg);
@@ -2980,14 +3143,15 @@
             window.chrome?.webview?.postMessage({ action, ...payload });
         }
 
-        const findJob = jobId => allJobs.find(j => j.job_id === jobId);
+        // By the key of the console: after a reset the printer gives the same IDs to other jobs
+        const findJob = key => allJobs.find(j => j.key === key);
 
         // Without the stored notes, because their file cannot be read, the ones on screen stay
         function showJobs({ jobs, notes: storedNotes, notesError }) {
             allJobs = jobs ?? [];
             if (storedNotes) notes = new Map(Object.entries(storedNotes));
             showNotice('notes', notesError, 'error');
-            searchTexts = new Map(allJobs.map(j => [j.job_id, searchTextOf(j)]));
+            searchTexts = new Map(allJobs.map(j => [j.key, searchTextOf(j)]));
             updateFilterOptions();
             renderAll();
         }
@@ -2997,6 +3161,8 @@
             renderLiveBanner();
             filterJobs();
             refreshInspector();
+            refreshMaintenance();
+            updateArchiveRow();
         }
 
         function applySettings(settings) {
@@ -3030,13 +3196,13 @@
         const MAX_ENDED_JOBS = 5;
 
         // What happened while the console was closed, or without the printer. A notice that is still open takes in the new ones
-        function showEndedJobs(jobIds = []) {
-            if (jobIds.length === 0) return;
+        function showEndedJobs(jobKeys = []) {
+            if (jobKeys.length === 0) return;
 
-            endedJobIds = [...new Set([...jobIds, ...(findNotice('ended') ? endedJobIds : [])])];
-            const jobs = endedJobIds.map(findJob).filter(Boolean);
+            endedJobKeys = [...new Set([...jobKeys, ...(findNotice('ended') ? endedJobKeys : [])])];
+            const jobs = endedJobKeys.map(findJob).filter(Boolean);
             const outcomeOf = j => j.status_label.charAt(0).toLowerCase() + j.status_label.slice(1);
-            const names = jobs.slice(0, MAX_ENDED_JOBS).map(j => `${jobLink(j.job_id, j.project_name)} (${escapeHtml(outcomeOf(j))})`);
+            const names = jobs.slice(0, MAX_ENDED_JOBS).map(j => `${jobLink(j, j.project_name)} (${escapeHtml(outcomeOf(j))})`);
             const others = jobs.length > MAX_ENDED_JOBS ? ` e altre ${jobs.length - MAX_ENDED_JOBS}` : '';
             const count = jobs.length === 1 ? '1 stampa finita' : `${jobs.length} stampe finite`;
             showNoticeHtml('ended', `${count} dall&#39;ultima sincronizzazione: ${names.join(', ')}${others}.`, 'summary');
@@ -3075,20 +3241,49 @@
             return activeLiveStatus.is_printing ? 'La stampante è al lavoro' : '';
         }
 
+        const UNIT_SECONDS = { d: 86400, h: 3600, m: 60, s: 1 };
+
+        // Seconds of a duration like "1d 5h 40m 57s", 0 when it is not known
+        const secondsOf = text => [...text.matchAll(/(\d+)([dhms])/g)].reduce((sum, [, count, unit]) => sum + count * UNIT_SECONDS[unit], 0);
+
+        // With what the print takes. Of the earlier ones of the same file the shortest tells the time: a pause lengthens the others
+        function reprintQuestion(job) {
+            const durations = allJobs
+                .filter(j => j.status === 'completed' && j.filename === job.filename && j.file_size_mb === job.file_size_mb)
+                .map(j => j.total_duration)
+                .filter(duration => duration > 0);
+            const seconds = durations.length > 0 ? Math.min(...durations) : secondsOf(job.time_est_str);
+            const source = durations.length > 0 ? 'come è già successo' : 'secondo lo slicer';
+            const end = new Date(Date.now() + seconds * 1000);
+            const hasPlan = job.planned_g > 0; // Without it the slots know only their shares
+            const slotWeight = f => hasPlan && isMulticolor(job) ? `, ${weightText(f.planned_g)}` : '';
+            const needs = [
+                seconds > 0 ? `Durata: circa ${hoursText(seconds)}, ${source}. Se parte adesso finisce ${nearTimeText(end)}.` : '',
+                hasPlan ? `Filamento: ${weightText(job.planned_g)}, ${euroText(costOf(job.planned_g))}.` : '',
+                ...job.filaments.map(f => `Slot ${f.index + 1}: ${filamentName(f)}${slotWeight(f)}`)
+            ].filter(Boolean);
+
+            return [
+                `Avviare subito la stampa di "${job.project_name}"?`,
+                needs.join('\n'),
+                'Controlla prima che il piatto sia libero e che sia caricato il filamento giusto.'
+            ].filter(Boolean).join('\n\n');
+        }
+
         function reprintCurrentJob() {
-            const job = findJob(selectedJobId);
+            const job = findJob(selectedKey);
             if (!job) return;
 
             const issue = printerIssue();
             if (issue) {
                 showNotice('action', `${issue}: ristampa non avviata.`, 'error');
-            } else if (confirm(`Avviare subito la stampa di "${job.project_name}"?\n\nControlla prima che il piatto sia libero e che sia caricato il filamento giusto.`)) {
+            } else if (confirm(reprintQuestion(job))) {
                 sendToHost('reprint', { filename: job.filename });
             }
         }
 
         function downloadCurrentGcode() {
-            const job = findJob(selectedJobId);
+            const job = findJob(selectedKey);
             if (job) sendToHost('download_gcode', { filename: job.filename });
         }
 
@@ -3096,7 +3291,7 @@
         function exportCsv() {
             if (shownJobs.length === 0) showNotice('action', 'Nessun lavoro da esportare.', 'error');
             else if (report) downloadCsv();
-            else sendToHost('export_csv', { jobIds: shownJobs.map(j => j.job_id) });
+            else sendToHost('export_csv', { jobKeys: shownJobs.map(j => j.key) });
         }
 
         // The same file as ExportJobsToCsv in MainForm.cs, but without the personal notes: a report is made to be shared
@@ -3168,13 +3363,13 @@
 
         const canBeAnalyzed = j => hasEnded(j) && usageKnown(j) && fileExists(j) && !j.breakdown?.has_breakdown;
 
-        function requestBreakdown(jobId) {
-            breakdownErrors.delete(jobId);
-            if (!pendingBreakdowns.has(jobId)) {
-                pendingBreakdowns.add(jobId);
-                sendToHost('get_breakdown', { jobId });
+        function requestBreakdown(jobKey) {
+            breakdownErrors.delete(jobKey);
+            if (!pendingBreakdowns.has(jobKey)) {
+                pendingBreakdowns.add(jobKey);
+                sendToHost('get_breakdown', { jobKey });
             }
-            if (jobId === selectedJobId) refreshInspector();
+            if (jobKey === selectedKey) refreshInspector();
         }
 
         // The button of the statistics
@@ -3198,25 +3393,25 @@
             if (!confirm(`${question}\n\nPuò durare parecchi minuti: intanto la console si può usare, e i risultati già calcolati restano anche se interrompi.`)) return;
 
             showNotice('analysis'); // Removes the outcome of the previous one
-            analysis = { waiting: jobs.map(j => j.job_id), total: jobs.length, unreadable: [] };
+            analysis = { waiting: jobs, total: jobs.length, unreadable: [] };
             analyzeNext();
             filterJobs();
         }
 
         function analyzeNext() {
             analysis.current = analysis.waiting.shift();
-            requestBreakdown(analysis.current);
+            requestBreakdown(analysis.current.key);
         }
 
         // To be called with the outcome of the job of the moment. Without its file the others can still be read
-        function goOnWithAnalysis({ jobId, error, isPrinterFailure }) {
+        function goOnWithAnalysis({ error, isPrinterFailure }) {
             if (isPrinterFailure) {
                 suspendAnalysis('La stampante non risponde');
                 return;
             }
 
             const { waiting, total, unreadable } = analysis;
-            if (error) unreadable.push(`#${jobId}`);
+            if (error) unreadable.push(`#${analysis.current.job_id}`);
             if (waiting.length > 0) {
                 analyzeNext();
                 showAnalysisStep();
@@ -3240,7 +3435,7 @@
         }
 
         const analysisText = () =>
-            `Analisi in corso: ${analysis.total - analysis.waiting.length} di ${analysis.total} \u2022 ${findJob(analysis.current)?.project_name ?? ''}`;
+            `Analisi in corso: ${analysis.total - analysis.waiting.length} di ${analysis.total} \u2022 ${analysis.current.project_name}`;
 
         // The button stays the same: a click or the focus would get lost at every file
         function showAnalysisStep() {
@@ -3251,11 +3446,11 @@
 
         // ---------- PERSONAL NOTES ----------
 
-        const noteOf = j => unsavedNotes.get(j.job_id) ?? notes.get(j.job_id) ?? '';
+        const noteOf = j => unsavedNotes.get(j.key) ?? notes.get(j.key) ?? '';
 
         function onNoteInput() {
             const text = byId('noteInput').value;
-            unsavedNotes.set(selectedJobId, text.trim() ? text : '');
+            unsavedNotes.set(selectedKey, text.trim() ? text : '');
             byId('noteState').textContent = '';
             sendNotes();
         }
@@ -3263,29 +3458,201 @@
         // At every key: the console saves a note when the user stops writing, or closes the window before that.
         // The ones that could not be saved are sent again
         function sendNotes() {
-            for (const [jobId, text] of unsavedNotes) sendToHost('note_changed', { jobId, text });
+            for (const [jobKey, text] of unsavedNotes) sendToHost('note_changed', { jobKey, text });
         }
 
         // To be called with the answer of the console. The user may have gone on writing, or opened another job
-        function confirmNote({ jobId, text, error }) {
-            const job = findJob(jobId);
-            const state = jobId === selectedJobId ? byId('noteState') : null;
+        function confirmNote({ jobKey, text, error }) {
+            const job = findJob(jobKey);
+            const state = jobKey === selectedKey ? byId('noteState') : null;
             if (error) {
-                showNotice('note', `Nota di «${job?.project_name ?? `#${jobId}`}» non salvata: ${error}`, 'error');
+                showNotice('note', `Nota ${job ? `di «${job.project_name}» ` : ''}non salvata: ${error}`, 'error');
                 if (state) state.textContent = 'Non salvata';
-                if (!job) unsavedNotes.delete(jobId);
+                if (!job) unsavedNotes.delete(jobKey);
                 return;
             }
 
             showNotice('note'); // Removes the reason of an earlier failure
-            notes.set(jobId, text);
-            if (unsavedNotes.get(jobId) === text) unsavedNotes.delete(jobId);
-            if (state && !unsavedNotes.has(jobId)) state.textContent = 'Salvata';
+            notes.set(jobKey, text);
+            if (unsavedNotes.get(jobKey) === text) unsavedNotes.delete(jobKey);
+            if (state && !unsavedNotes.has(jobKey)) state.textContent = 'Salvata';
             if (!job) return;
 
-            searchTexts.set(jobId, searchTextOf(job));
+            searchTexts.set(jobKey, searchTextOf(job));
             filterJobs();
             refreshInspector();
+        }
+
+        // ---------- ARCHIVE: THE JOBS THAT THE PRINTER HAS FORGOTTEN ----------
+
+        const ARCHIVE_TITLE = 'Non è più nello storico della stampante: lo ricorda solo la console';
+        const archiveTag = j => j.is_archived ? `<span class="tag-pill" title="${ARCHIVE_TITLE}">🗄️ Archivio</span>` : '';
+        const archiveMark = j => j.is_archived ? `<span title="${ARCHIVE_TITLE}">🗄️</span>` : '';
+        const archivedJobs = () => allJobs.filter(j => j.is_archived);
+
+        function updateArchiveRow() {
+            const count = archivedJobs().length;
+            byId('archiveRow').hidden = count === 0;
+            byId('archiveText').textContent = `In archivio, perché non più nello storico della stampante: ${jobsText(count)}`;
+        }
+
+        function deleteCurrentJob() {
+            const job = findJob(selectedKey);
+            if (job) deleteArchived([job], `"${job.project_name}"`);
+        }
+
+        const deleteArchive = () => deleteArchived(archivedJobs(), `tutto l'archivio (${jobsText(archivedJobs().length)})`);
+
+        // Nothing can bring them back. The other jobs cannot be deleted: the next sync would
+        function deleteArchived(jobs, description) {
+            const noteCount = jobs.filter(noteOf).length;
+            const noteWarning = noteCount > 0 ? `, con ${noteCount === 1 ? 'una nota personale' : `${noteCount} note personali`}` : '';
+            if (confirm(`Eliminare dalla console ${description}${noteWarning}?\n\nLa stampante non ne ha più traccia: non si potrà tornare indietro.`)) {
+                sendToHost('delete_jobs', { jobKeys: jobs.map(j => j.key) });
+            }
+        }
+
+        // ---------- MAINTENANCE ----------
+
+        const FIRST_TASK_DAY = '2020-01-01'; // The digits of a year come one at a time: "0202-12-22" is not a date yet
+
+        // What the user can change of a task: how its field shows it, and what the field says, or null when it cannot be used
+        const TASK_FIELDS = {
+            name: {
+                show: task => task.name,
+                read: ({ value }) => value.trim() || null
+            },
+            every_hours: {
+                show: task => String(task.every_hours),
+                read: ({ valueAsNumber: hours }) => hours > 0 ? hours : null
+            },
+            done_at: {
+                show: task => task.done_at > 0 ? dayText(new Date(task.done_at * 1000)) : '',
+                read({ value, validity }) {
+                    if (!value && !validity.badInput) return 0; // Emptied: nobody knows when
+                    return value >= FIRST_TASK_DAY && value <= today() ? Date.parse(`${value}T00:00`) / 1000 : null;
+                }
+            }
+        };
+
+        let fieldBefore = ''; // What the field in use said when the user entered it
+
+        // Of a print that was running at that time only the part that followed counts, as for the one in progress
+        function printedHoursSince(time) {
+            const elapsed = Math.max(0, Date.now() / 1000 - time);
+            const live = activeLiveStatus?.is_printing ? Math.min(activeLiveStatus.print_duration_sec, elapsed) : 0;
+            const liveJob = getLiveJob();
+            const seconds = allJobs.filter(j => j !== liveJob).reduce((sum, j) => {
+                const { start, end } = runOf(j);
+                return sum + j.print_duration * Math.max(0, end - Math.max(start, time * 1000)) / (end - start);
+            }, live);
+            return seconds / 3600;
+        }
+
+        function openMaintenance() {
+            renderTasks();
+            showOverlay('maintenanceModal');
+        }
+
+        // Only when the tasks themselves change: a field would lose the focus and what is being written
+        function renderTasks() {
+            byId('btnAddTask').hidden = Boolean(maintenanceError); // Saving would write over what could not be read
+            byId('maintenanceList').innerHTML = maintenanceError
+                ? `<div class="form-message error">${escapeHtml(maintenanceError)} Sistema o elimina quel file, poi riapri la console.</div>`
+                : maintenance.map(taskRow).join('') || '<div class="task-row stats-note">Nessuna voce: aggiungi quello che vuoi ricordare.</div>';
+            refreshMaintenance();
+        }
+
+        function taskRow(task, index) {
+            const field = (name, attributes) => `<input class="form-input" data-field="${name}" value="${escapeHtml(TASK_FIELDS[name].show(task))}"
+                onfocus="fieldBefore = this.value" onchange="changeTask(${index}, this)" onblur="leaveField(${index}, this)" ${attributes}>`;
+            return `
+                <div class="task-row" data-task>
+                    <div class="task-line">
+                        ${field('name', 'type="text" maxlength="100" aria-label="Cosa fare" autocomplete="off" spellcheck="false"')}
+                        <button type="button" class="btn" onclick="finishTask(${index})" title="Il conteggio delle ore riparte da adesso">Fatta oggi</button>
+                        <button type="button" class="drawer-close" onclick="deleteTask(${index})" aria-label="Elimina la voce" title="Elimina la voce">&times;</button>
+                    </div>
+                    <div class="ranking-bar"><div></div></div>
+                    <div class="task-line">
+                        <label><span class="task-state"></span>${field('every_hours', 'type="number" min="10" step="10" aria-label="Ore di stampa tra una volta e l&#39;altra"')}h</label>
+                        <label>Ultima volta${field('done_at', `type="date" min="${FIRST_TASK_DAY}" max="${today()}"`)}</label>
+                    </div>
+                </div>`;
+        }
+
+        // The button of the page tells what is due. In the window only the hours change, not the fields
+        function refreshMaintenance() {
+            const states = maintenance.map(task => {
+                const hours = printedHoursSince(task.done_at);
+                return { ...task, hours, left: task.every_hours - hours, isRecorded: task.done_at > 0 };
+            });
+            const recorded = states.filter(({ isRecorded }) => isRecorded).sort((a, b) => a.left - b.left);
+            const due = recorded.filter(({ left }) => left <= 0);
+
+            const button = byId('btnMaintenance');
+            button.classList.toggle('btn-amber', due.length > 0);
+            button.textContent = due.length > 0 ? `Manutenzione (${due.length})` : 'Manutenzione';
+            if (due.length > 0) button.title = `Da fare: ${due.map(({ name }) => name).join(', ')}`;
+            else if (recorded.length > 0) button.title = `La prossima: ${recorded[0].name}, tra ${Math.ceil(recorded[0].left)} h di stampa`;
+            else button.title = 'Cosa fare ogni tante ore di stampa';
+
+            byId('maintenanceList').querySelectorAll('[data-task]').forEach((row, index) => {
+                const { hours, left, every_hours: everyHours, isRecorded } = states[index];
+                row.classList.toggle('due', isRecorded && left <= 0);
+                row.querySelector('.task-state').textContent = isRecorded
+                    ? `${Math.floor(hours)} h di stampa su`
+                    : `Mai registrata (${Math.floor(hours)} h nello storico), ogni`;
+                row.querySelector('.ranking-bar div').style.width = `${isRecorded ? Math.min(100, hours / everyHours * 100) : 0}%`;
+            });
+        }
+
+        function saveTasks() {
+            sendToHost('maintenance_changed', { tasks: maintenance });
+            refreshMaintenance();
+        }
+
+        function changeTask(index, input) {
+            const { field } = input.dataset;
+            const value = TASK_FIELDS[field].read(input);
+            if (value === null || input.value === TASK_FIELDS[field].show(maintenance[index])) return;
+            maintenance[index][field] = value;
+            saveTasks();
+        }
+
+        // What cannot be used stays in the field only as long as the user is there, then the earlier value comes back:
+        // a wrong date can be a good one for a while, like "31/01" on the way to "31/12"
+        function leaveField(index, input) {
+            const task = maintenance[index];
+            if (!task) return; // Its row is being deleted
+
+            const { read, show } = TASK_FIELDS[input.dataset.field];
+            if (read(input) === null) {
+                input.value = fieldBefore;
+                changeTask(index, input);
+            }
+            input.value = show(task);
+        }
+
+        function finishTask(index) {
+            maintenance[index].done_at = Math.floor(Date.now() / 1000);
+            byId('maintenanceList').querySelectorAll('[data-field="done_at"]')[index].value = today();
+            saveTasks();
+        }
+
+        function addTask() {
+            maintenance.push({ name: 'Nuova voce', every_hours: 100, done_at: 0 });
+            renderTasks();
+            saveTasks();
+            [...byId('maintenanceList').querySelectorAll('[data-field="name"]')].at(-1).select();
+        }
+
+        function deleteTask(index) {
+            if (!confirm(`Eliminare la voce "${maintenance[index].name}"?`)) return;
+            maintenance.splice(index, 1);
+            renderTasks();
+            saveTasks();
+            byId('btnAddTask').focus(); // The pressed button is gone
         }
 
         // ---------- SETTINGS ----------
@@ -3298,6 +3665,7 @@
             byId('cfgCost').value = costPerKg.toFixed(2);
             byId('cfgPoll').value = pollInterval;
             byId('cfgNotify').checked = notifyPrintEvents;
+            byId('dataFolderText').innerHTML = escapeHtml(dataFolder).replaceAll('\\', '\\<wbr>'); // It wraps between two folders
             showSettingsMessage('');
             showOverlay('settingsModal');
         }
@@ -3365,7 +3733,7 @@
             });
         }
 
-        // ---------- OVERLAYS: DRAWER, CAMERA AND SETTINGS ----------
+        // ---------- OVERLAYS: DRAWER, CAMERA, SETTINGS AND MAINTENANCE ----------
 
         let openOverlayId = null;
         let focusBeforeOverlay = null;
@@ -3389,6 +3757,7 @@
             const isInspector = openOverlayId === 'inspectorDrawer';
             if (openOverlayId === 'cameraModal') setFrameUrl('cameraModalFrame', 'about:blank');
 
+            document.activeElement.blur(); // What was being written in a field counts
             byId(openOverlayId).hidden = true;
             openOverlayId = null;
             document.documentElement.classList.remove('overlay-open');
@@ -3429,19 +3798,23 @@
         const escapeHtml = value => String(value).replace(/[&<>"']/g, char => `&#${char.charCodeAt(0)};`);
         const hasValue = value => value !== null && value !== undefined && value !== '' && value !== 'N/D';
         const textOf = value => hasValue(value) ? escapeHtml(value) : 'N/D';
-        const withUnit = (value, unit) => hasValue(value) ? escapeHtml(value) + unit : 'N/D';
+        // The slicer and the calculations give numbers with a point: the page shows them with a comma
+        const decimalText = value => String(value).replace(/(\d)\.(?=\d)/g, '$1,');
+        const fixed = (number, digits) => (+number.toFixed(digits) || 0).toFixed(digits).replace('.', ','); // Never "-0,0"
+        const pctText = value => `${decimalText(value)}%`;
+        const withUnit = (value, unit) => hasValue(value) ? escapeHtml(decimalText(value)) + unit : 'N/D';
         const labelOf = (labels, value) => textOf(labels[value] ?? value);
         const safeColor = color => /^#[0-9a-f]{3,8}$/i.test(color) ? color : '#64748b';
 
         // One rule for every view: cost = grams used x current rate. A job that was never closed has nothing recorded
         const costOf = grams => grams * costPerKg / 1000.0;
-        const euroText = amount => `€${amount.toFixed(2)}`;
+        const euroText = amount => `€${fixed(amount, 2)}`;
         const usageKnown = j => j.usage_recorded !== false;
         const fileExists = j => j.file_exists !== false;
         const hasEnded = j => j.status_group !== 'in_progress';
         const costText = (j, grams = j.filament_g) => usageKnown(j) ? euroText(costOf(grams)) : 'n.d.';
-        const gramsText = (j, grams = j.filament_g) => usageKnown(j) ? `${grams.toFixed(1)} g` : 'n.d.';
-        const metersText = (j, meters = j.filament_m) => usageKnown(j) ? `${meters.toFixed(2)} m` : 'n.d.';
+        const gramsText = (j, grams = j.filament_g) => usageKnown(j) ? weightText(grams) : 'n.d.';
+        const metersText = (j, meters = j.filament_m) => usageKnown(j) ? `${fixed(meters, 2)} m` : 'n.d.';
         const durationText = (j, duration = j.print_duration_str) => usageKnown(j) ? textOf(duration) : 'n.d.';
 
         const totalsOf = jobs => ({
@@ -3449,18 +3822,18 @@
             seconds: jobs.reduce((sum, j) => sum + j.print_duration, 0),
             grams: jobs.reduce((sum, j) => sum + j.filament_g, 0)
         });
-        const jobsText = count => count === 1 ? '1 lavoro' : `${count} lavori`;
+        const jobsText = count => count === 1 ? '1 lavoro' : `${decimalText(count)} lavori`;
         const hoursText = seconds => `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
-        const sizeText = megabytes => megabytes < 1000 ? `${+megabytes.toFixed(1)} MB` : `${(megabytes / 1024).toFixed(1)} GB`;
-        const weightText = grams => grams < 1000 ? `${grams.toFixed(1)} g` : `${(grams / 1000.0).toFixed(2)} kg`;
+        const sizeText = megabytes => megabytes < 1000 ? `${decimalText(+megabytes.toFixed(1))} MB` : `${fixed(megabytes / 1024, 1)} GB`;
+        const weightText = grams => grams < 1000 ? `${fixed(grams, 1)} g` : `${fixed(grams / 1000.0, 2)} kg`;
         const usageText = ({ seconds, grams }) => [hoursText(seconds), weightText(grams), euroText(costOf(grams))].join(' &bull; ');
 
         const isMulticolor = j => j.filaments.length > 1;
         const changesText = j => j.filament_changes === 1 ? '1 cambio' : `${j.filament_changes} cambi`;
 
         const infillText = j => hasValue(j.infill_density) && hasValue(j.infill_pattern)
-            ? `${textOf(j.infill_density)} (${textOf(j.infill_pattern)})`
-            : textOf(j.infill_density);
+            ? `${withUnit(j.infill_density, '')} (${textOf(j.infill_pattern)})`
+            : withUnit(j.infill_density, '');
 
         // The slots of a multicolor print can have different temperatures, as in "220/230"
         const temperaturesText = j => hasValue(j.nozzle_temp) || hasValue(j.bed_temp)
@@ -3492,7 +3865,7 @@
             ? `<img class="${css}" src="${j.thumbnail}" alt="Anteprima">`
             : svgPlaceholder;
 
-        const filamentSummary = (j, f) => `${textOf(f.name)}: ${gramsText(j, f.used_g)} (${f.pct}%)`;
+        const filamentSummary = (j, f) => `${textOf(f.name)}: ${gramsText(j, f.used_g)} (${pctText(f.pct)})`;
         const colorDot = (j, f) => `<span class="color-dot" style="background:${safeColor(f.color_hex)};" title="${filamentSummary(j, f)}"></span>`;
         const colorDots = j => `<span class="color-dots-group">${j.filaments.map(f => colorDot(j, f)).join('')}</span>`;
 
@@ -3508,8 +3881,8 @@
         function breakdownTag(j) {
             const bd = j.breakdown;
             if (!bd?.has_breakdown) return '';
-            const summary = `Oggetto: ${gramsText(j, bd.model_g)} (${bd.model_pct}%) &bull; Supporti/Torre/Brim: ${gramsText(j, bd.waste_total_g)} (${bd.waste_total_pct}%)`;
-            return `<span class="tag-pill" title="${summary}">📦 <strong>Oggetto:</strong> ${bd.model_pct}% &bull; 🌲 <strong>Scarto:</strong> ${bd.waste_total_pct}%</span>`;
+            const summary = `Oggetto: ${gramsText(j, bd.model_g)} (${pctText(bd.model_pct)}) &bull; Supporti/Torre/Brim: ${gramsText(j, bd.waste_total_g)} (${pctText(bd.waste_total_pct)})`;
+            return `<span class="tag-pill" title="${summary}">📦 <strong>Oggetto:</strong> ${pctText(bd.model_pct)} &bull; 🌲 <strong>Scarto:</strong> ${pctText(bd.waste_total_pct)}</span>`;
         }
 
         // Only what is known of the file: the G-Code of an old job may have been deleted before it could be read
@@ -3529,7 +3902,8 @@
                 j.has_ironing ? '<span class="tag-pill green">STIRATURA</span>' : '',
                 breakdownTag(j),
                 j.resumes ? tag('Riprende', `#${escapeHtml(j.resumes)}`) : '',
-                j.resumed_by ? tag('Ripresa in', `#${escapeHtml(j.resumed_by)}`) : ''
+                j.resumed_by ? tag('Ripresa in', `#${escapeHtml(j.resumed_by)}`) : '',
+                archiveTag(j)
             ];
             return tags.join('') || '<span class="tag-pill">Dettagli del file non disponibili</span>';
         }
@@ -3563,6 +3937,13 @@
             const date = dateOf(day);
             date.setDate(date.getDate() + count);
             return dayText(date);
+        }
+
+        // As in "oggi alle 17:45", "domani alle 03:10" and "giovedì 24 alle 09:10"
+        function nearTimeText(date) {
+            const names = { [today()]: 'oggi', [shiftDay(today(), 1)]: 'domani' };
+            const name = names[dayText(date)] ?? `${WEEKDAYS[date.getDay()].toLowerCase()} ${date.getDate()}`;
+            return `${name} alle ${twoDigits(date.getHours())}:${twoDigits(date.getMinutes())}`;
         }
 
         // The first and the last day of "last7", "last30", "2026" and "2026-12", the values of the filter
@@ -3613,14 +3994,15 @@
             const st = activeLiveStatus;
             if (!st?.is_printing) return;
 
-            const temperature = (value, target) => `${value.toFixed(1)}° / ${target.toFixed(0)}°`;
+            const temperature = (value, target) => `${fixed(value, 1)}° / ${fixed(target, 0)}°`;
+            const progress = Math.min(100, st.progress_pct).toFixed(1);
             const values = {
                 duration: st.print_duration_str,
-                z: `${st.current_z.toFixed(2)} mm`,
+                z: `${fixed(st.current_z, 2)} mm`,
                 layer: st.total_layers > 0 ? `${st.current_layer} / ${st.total_layers}` : 'N/D',
-                progress: `${Math.min(100, st.progress_pct).toFixed(1)}%`,
-                grams: `${st.filament_used_g.toFixed(1)} g`,
-                meters: `${st.filament_used_m.toFixed(2)} m`,
+                progress: pctText(progress),
+                grams: `${fixed(st.filament_used_g, 1)} g`,
+                meters: `${fixed(st.filament_used_m, 2)} m`,
                 cost: euroText(costOf(st.filament_used_g)),
                 nozzle: temperature(st.nozzle_temp, st.nozzle_target),
                 bed: temperature(st.bed_temp, st.bed_target),
@@ -3632,7 +4014,7 @@
             });
             byId('liveLayerBox').hidden = !(st.total_layers > 0);
             byId('liveProgressContainer').hidden = !(st.total_layers > 0 || st.progress_pct > 0);
-            byId('liveProgressBar').style.width = values.progress;
+            byId('liveProgressBar').style.width = `${progress}%`;
             byId('liveTimeLeftBox').hidden = !st.remaining_str;
             byId('liveEndBox').hidden = !st.end_time_str; // Nobody knows it while the print is paused
         }
@@ -3650,6 +4032,7 @@
             ]);
             if (liveKey === lastLiveKey) {
                 updateLiveValues();
+                refreshMaintenance(); // The hours go on with the print
             } else {
                 lastLiveKey = liveKey;
                 renderAll();
@@ -3694,9 +4077,9 @@
             const { seconds, grams } = totalsOf(allJobs);
 
             byId('stat-total-jobs').textContent = total;
-            byId('stat-success-rate').textContent = `${(ended > 0 ? completed / ended * 100.0 : 0).toFixed(1)}%`;
+            byId('stat-success-rate').textContent = `${fixed(ended > 0 ? completed / ended * 100.0 : 0, 1)}%`;
             byId('stat-runtime').textContent = hoursText(seconds);
-            byId('stat-filament').textContent = `${(grams / 1000.0).toFixed(2)} kg`;
+            byId('stat-filament').textContent = `${fixed(grams / 1000.0, 2)} kg`;
             byId('stat-total-cost').textContent = euroText(costOf(grams));
 
             byId('tabAll').textContent = `Tutti (${total})`;
@@ -3704,8 +4087,8 @@
             byId('tabCancelled').textContent = `Interrotti (${cancelled})`;
         }
 
-        // Lower case without accents: "venerdi" finds "Venerdì"
-        const normalizeText = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+        // Lower case, without accents and with the decimal point: "venerdi" finds "Venerdì", "0,4" finds "0.4"
+        const normalizeText = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/(\d),(?=\d)/g, '$1.').toLowerCase();
 
         function searchTextOf(j) {
             return normalizeText([
@@ -3713,6 +4096,7 @@
                 j.filament_name, j.filament_type,
                 `#${j.job_id}`, j.start_time, formatItalianDate(j.timestamp, j.start_time),
                 withUnit(j.nozzle_diameter, 'mm'), withUnit(j.nozzle_diameter, ' mm'),
+                j.is_archived ? 'archivio' : '',
                 noteOf(j)
             ].join(' '));
         }
@@ -3728,7 +4112,7 @@
 
         function updateFilterOptions() {
             const diameters = [...new Set(allJobs.map(j => j.nozzle_diameter).filter(hasValue))].sort();
-            setOptions('nozzleFilter', diameters.map(diameter => [diameter, `Nozzle: ${diameter} mm`]));
+            setOptions('nozzleFilter', diameters.map(diameter => [diameter, `Nozzle: ${decimalText(diameter)} mm`]));
 
             const months = [...new Set(daysOf(allJobs).map(day => day.slice(0, 7)))].reverse();
             const years = [...new Set(months.map(month => month.slice(0, 4)))];
@@ -3783,7 +4167,7 @@
             if (words.length > 0) {
                 filters.push({
                     label: `«${search.value.trim()}»`,
-                    test: j => words.every(word => searchTexts.get(j.job_id).includes(word)),
+                    test: j => words.every(word => searchTexts.get(j.key).includes(word)),
                     remove: () => { search.value = ''; }
                 });
             }
@@ -3888,9 +4272,8 @@
         }
 
         // Makes an element open the drawer, unless the history does not have the job yet
-        const jobAttributes = j => j.job_id ? `data-job="${escapeHtml(j.job_id)}" tabindex="0"` : '';
-        const jobLink = (jobId, text = `#${jobId}`) =>
-            `<span class="job-link" ${jobAttributes({ job_id: jobId })}>${escapeHtml(text)}</span>`;
+        const jobAttributes = j => j.key ? `data-job="${escapeHtml(j.key)}" tabindex="0"` : '';
+        const jobLink = (j, text = `#${j.job_id}`) => `<span class="job-link" ${jobAttributes(j)}>${escapeHtml(text)}</span>`;
 
         function emptyMessage() {
             if (allJobs.length > 0) return 'NESSUN RECORD CORRISPONDENTE';
@@ -3905,7 +4288,7 @@
             const name = escapeHtml(j.project_name);
             const profile = !isLive && hasValue(j.print_profile) ? j.print_profile : j.filename;
             const delta = !isLive && j.delta_str
-                ? `<span class="metric-delta ${j.delta_pct > 5 ? 'slower' : ''}" title="Rispetto alla stima dello slicer">(${escapeHtml(j.delta_str)})</span>`
+                ? `<span class="metric-delta ${j.delta_pct > 5 ? 'slower' : ''}" title="Rispetto alla stima dello slicer">(${escapeHtml(decimalText(j.delta_str))})</span>`
                 : '';
 
             const tags = !isLive ? jobTags(j) : [
@@ -3981,7 +4364,8 @@
                         <div class="feed-tags">
                             ${fileTags(j)}
                             ${isLive ? tag('Avanzamento', liveSpan('progress')) : ''}
-                            ${bd?.has_breakdown ? `<span class="tag-pill" title="Quota di filamento finita nell&#39;oggetto">📦 ${bd.model_pct}%</span>` : ''}
+                            ${bd?.has_breakdown ? `<span class="tag-pill" title="Quota di filamento finita nell&#39;oggetto">📦 ${pctText(bd.model_pct)}</span>` : ''}
+                            ${archiveTag(j)}
                             ${noteMark(j)}
                         </div>
                         <div class="gallery-date">${shown.date}</div>
@@ -4006,13 +4390,13 @@
             return `
                 <tr class="${isLive ? 'live-table-row' : ''}" ${jobAttributes(j)}>
                     <td><div class="table-thumb">${thumbnailHtml(j)}</div></td>
-                    <td class="cell-title">${isLive ? '● ' : ''}${escapeHtml(j.project_name)} ${noteMark(j)}</td>
+                    <td class="cell-title">${isLive ? '● ' : ''}${escapeHtml(j.project_name)} ${noteMark(j)} ${archiveMark(j)}</td>
                     <td>${shown.badge}</td>
                     <td class="cell-date">${isLive ? `In macchina &bull; ${liveSpan('progress')}` : shown.date}</td>
                     <td class="cell-mono">${withUnit(j.nozzle_diameter, ' mm')}</td>
                     <td class="cell-mono">${withUnit(j.layer_height, ' mm')}</td>
                     <td class="cell-mono cell-profile">${textOf(j.print_profile)}</td>
-                    <td class="cell-mono">${textOf(j.infill_density)}${pattern}</td>
+                    <td class="cell-mono">${withUnit(j.infill_density, '')}${pattern}</td>
                     <td>${supports}</td>
                     <td class="cell-duration">${shown.duration}</td>
                     <td class="cell-mono cell-estimate">${estimate}</td>
@@ -4036,7 +4420,7 @@
                 title: 'Ore di stampa',
                 measure: totals => totals.seconds / 3600,
                 describe: totals => hoursText(totals.seconds),
-                axisText: value => `${value} h`,
+                axisText: value => `${decimalText(value)} h`,
                 minStep: 0.25,
                 steps: [0.25, 0.5, 1, 2, 3, 6, 12, 24, 48] // They divide a day evenly: one of the lines is at 24 h
             },
@@ -4044,14 +4428,14 @@
                 title: 'Filamento',
                 measure: totals => totals.grams,
                 describe: totals => weightText(totals.grams),
-                axisText: value => value < 1000 ? `${value} g` : `${value / 1000} kg`,
+                axisText: value => value < 1000 ? `${decimalText(value)} g` : `${decimalText(value / 1000)} kg`,
                 minStep: 1
             },
             cost: {
                 title: 'Spesa',
                 measure: totals => costOf(totals.grams),
                 describe: totals => euroText(costOf(totals.grams)),
-                axisText: value => `€${value}`,
+                axisText: value => `€${decimalText(value)}`,
                 minStep: 0.01
             },
             jobs: {
@@ -4112,17 +4496,22 @@
             }
         ];
 
-        // A print can last for days: its pieces, one for each day, share its duration and its filament.
-        // The duration of a resumed print includes what came before the interruption: it is counted back from the end
-        function dailyPieces(j) {
+        // Start and end of a print, in milliseconds. The duration of a resumed one includes what came before the interruption:
+        // it is counted back from the end
+        function runOf(j) {
             const duration = Math.max(j.total_duration, j.print_duration, 1) * 1000;
             const start = j.resumes ? (endOf(j) || j.timestamp) * 1000 - duration : j.timestamp * 1000;
-            const end = start + duration;
+            return { start, end: start + duration };
+        }
+
+        // A print can last for days: its pieces, one for each day, share its duration and its filament
+        function dailyPieces(j) {
+            const { start, end } = runOf(j);
             const pieces = [];
             for (let from = start; from < end;) {
                 const to = Math.min(end, new Date(from).setHours(24, 0, 0, 0));
                 const day = dayText(new Date(from));
-                const share = (to - from) / duration;
+                const share = (to - from) / (end - start);
                 pieces.push({
                     day,
                     isStart: day === dayOf(j),
@@ -4242,8 +4631,8 @@
                 </div>
                 ${specRow('Motivi delle interruzioni', reasons.map(([label, group]) => `${escapeHtml(label)}: ${group.length}`).join(' &bull; ') || 'Nessuna')}
                 ${specRow('Durata media di una stampa completata', completed.length > 0 ? hoursText(totalsOf(completed).seconds / completed.length) : 'N/D')}
-                ${specRow('Durata reale rispetto alla stima (mediana)', deltas.length > 0 ? `${medianDelta > 0 ? '+' : ''}${medianDelta.toFixed(1)}%` : 'N/D')}
-                ${specRow('Stampa più lunga', `${jobLink(longest.job_id, longest.project_name)} (${durationText(longest).replace(' ', '&nbsp;')})`)}`);
+                ${specRow('Durata reale rispetto alla stima (mediana)', deltas.length > 0 ? `${medianDelta >= 0.05 ? '+' : ''}${fixed(medianDelta, 1)}%` : 'N/D')}
+                ${specRow('Stampa più lunga', `${jobLink(longest, longest.project_name)} (${durationText(longest).replace(' ', '&nbsp;')})`)}`);
         }
 
         const breakdownPanel = jobs => statsPanel('Oggetto stampato e scarto', `
@@ -4312,11 +4701,12 @@
         };
 
         // The slicer adds the printer or the project to the name: "PLA RED @SPARKX i7" and "PLA RED(vase.3mf)" are "PLA RED"
-        function filamentKey(f) {
+        function filamentName(f) {
             const name = [f.name, f.type].find(hasValue) ?? 'Filamento sconosciuto';
-            const cleanName = name.replace(/\s*@.*$/, '').replace(/\s*\(.*\.3mf\)$/i, '');
-            return `${cleanName || name} ${safeColor(f.color_hex).toUpperCase()}`;
+            return name.replace(/\s*@.*$/, '').replace(/\s*\(.*\.3mf\)$/i, '') || name;
         }
+
+        const filamentKey = f => `${filamentName(f)} ${safeColor(f.color_hex).toUpperCase()}`;
 
         // Two slots can have the same filament
         function filamentShares(j) {
@@ -4379,9 +4769,9 @@
 
         // ---------- INSPECTOR DRAWER ----------
 
-        function openInspector(jobId) {
-            if (!findJob(jobId)) return;
-            selectedJobId = jobId;
+        function openInspector(key) {
+            if (!findJob(key)) return;
+            selectedKey = key;
             byId('noteState').textContent = '';
             if (openOverlayId !== 'inspectorDrawer') showOverlay('inspectorDrawer');
             renderInspector();
@@ -4390,14 +4780,14 @@
 
         // The jobs before and after the one on screen, in the order of the page behind
         function openNeighbour(step) {
-            const position = shownJobs.findIndex(j => j.job_id === selectedJobId);
-            openInspector(shownJobs[position + step].job_id);
+            const position = shownJobs.findIndex(j => j.key === selectedKey);
+            openInspector(shownJobs[position + step].key);
         }
 
         // The page behind may have been drawn again, and the drawer may have gone on to another job
         function returnFromInspector() {
-            const isSameJob = focusBeforeOverlay.dataset.job === selectedJobId;
-            const rows = document.querySelectorAll(`.console-root [data-job="${CSS.escape(selectedJobId)}"]`);
+            const isSameJob = focusBeforeOverlay.dataset.job === selectedKey;
+            const rows = document.querySelectorAll(`.console-root [data-job="${CSS.escape(selectedKey)}"]`);
             const candidates = isSameJob ? [focusBeforeOverlay, ...rows] : [...rows, focusBeforeOverlay];
             const target = candidates.find(element => element.getClientRects().length > 0); // The hidden views have rows too
             target?.focus({ preventScroll: true });
@@ -4410,7 +4800,7 @@
         }
 
         function renderInspector() {
-            const job = findJob(selectedJobId);
+            const job = findJob(selectedKey);
             if (!job) return false;
 
             const isLive = job === getLiveJob();
@@ -4423,7 +4813,8 @@
             byId('btnNextJob').disabled = position < 0 || position === shownJobs.length - 1;
 
             byId('modalTitle').textContent = j.project_name;
-            byId('modalFilename').textContent = `${j.filename} \u2022 Job\u00a0#${j.job_id}`;
+            byId('modalFilename').textContent = `${j.filename} \u2022 Job\u00a0#${j.job_id}${job.is_archived ? ' \u2022 Archivio' : ''}`;
+            byId('archiveBox').hidden = !job.is_archived;
             byId('modalImgWrap').innerHTML = thumbnailHtml(j);
             const hasFile = Boolean(j.filename) && fileExists(j);
             byId('btnDrawerReprint').disabled = !hasFile;
@@ -4488,10 +4879,19 @@
             specRow('Ventola Raffreddamento', withUnit(j.fan_speed, '%'))
         ]);
 
+        // The other part of an interrupted print. After a reset the printer gives its ID to other jobs: the nearest one is the right one
+        function linkedJobHtml(j, jobId) {
+            const distance = other => Math.abs(other.timestamp - j.timestamp);
+            const [linked] = allJobs
+                .filter(other => other.job_id === jobId && baseName(other.filename) === baseName(j.filename))
+                .sort((a, b) => distance(a) - distance(b));
+            return linked ? jobLink(linked) : `#${escapeHtml(jobId)}`;
+        }
+
         function usageSection(j, isLive) {
             const shown = displayOf(j, isLive);
             const type = hasValue(j.filament_type) ? ` (${textOf(j.filament_type)})` : '';
-            const delta = !isLive && j.delta_str ? ` (${escapeHtml(j.delta_str)})` : '';
+            const delta = !isLive && j.delta_str ? ` (${escapeHtml(decimalText(j.delta_str))})` : '';
             return specSection('Consumi &amp; Telemetria Esecuzione', [
                 specRow('Filamento Estruso (Massa)', shown.grams),
                 specRow('Filamento Estruso (Lunghezza)', shown.meters),
@@ -4505,8 +4905,8 @@
                 isLive
                     ? specRow('Fine Prevista', liveSpan('end'))
                     : specRow('Fine Esecuzione', escapeHtml(formatItalianDate(endOf(j), j.end_time))),
-                j.resumes ? specRow('Riprende il Lavoro', `${jobLink(j.resumes)} (tempo e filamento compresi)`) : '',
-                j.resumed_by ? specRow('Ripresa nel Lavoro', `${jobLink(j.resumed_by)} (che ne conta tempo e filamento)`) : ''
+                j.resumes ? specRow('Riprende il Lavoro', `${linkedJobHtml(j, j.resumes)} (tempo e filamento compresi)`) : '',
+                j.resumed_by ? specRow('Ripresa nel Lavoro', `${linkedJobHtml(j, j.resumed_by)} (che ne conta tempo e filamento)`) : ''
             ]);
         }
 
@@ -4543,7 +4943,7 @@
         };
 
         const otherPrintsOf = job =>
-            allJobs.filter(j => j.filename && j.project_name === job.project_name && j.job_id !== job.job_id);
+            allJobs.filter(j => j.filename && j.project_name === job.project_name && j.key !== job.key);
 
         // A tag for every value of the other print that is not the one of the print on screen
         function differenceTags(comparisons, job, other) {
@@ -4591,7 +4991,7 @@
 
         // Every print of the project on screen: the other filters could hide some of them
         function showProject() {
-            const { project_name: project } = findJob(selectedJobId);
+            const { project_name: project } = findJob(selectedKey);
             closeOverlay();
             activeFilters().forEach(({ remove }) => remove());
             pickRow('project', project);
@@ -4622,7 +5022,7 @@
                         </div>
                     </div>
                     <div style="text-align:right; font-family:var(--font-mono);">
-                        <div style="font-weight:700; color:var(--fg-white); font-size:13px;">${gramsText(j, f.used_g)} <span style="color:var(--green-bright); font-size:12px;">(${f.pct}%)</span></div>
+                        <div style="font-weight:700; color:var(--fg-white); font-size:13px;">${gramsText(j, f.used_g)} <span style="color:var(--green-bright); font-size:12px;">(${pctText(f.pct)})</span></div>
                         <div style="font-size:11px; color:var(--fg-muted);">${metersText(j, f.used_m)} &bull; ${costText(j, f.used_g)}</div>
                     </div>
                 </div>`);
@@ -4647,7 +5047,7 @@
         const shareCard = (css, title, amount, pct, note) => `
             <div class="breakdown-card ${css}">
                 <div class="breakdown-card-title">${title}</div>
-                <div class="breakdown-card-num">${amount} <span class="breakdown-card-pct">(${pct}%)</span></div>
+                <div class="breakdown-card-num">${amount} <span class="breakdown-card-pct">(${pctText(pct)})</span></div>
                 <div class="breakdown-card-sub">${note}</div>
             </div>`;
 
@@ -4655,7 +5055,7 @@
         function breakdownDetails(j) {
             const bd = j.breakdown;
             const slices = FEATURES.map(({ key, color, label }) =>
-                `<div class="segment-bar-slice" style="width:${bd[`${key}_pct`]}%; background:${color};" title="${label}: ${gramsText(j, bd[`${key}_g`])} (${bd[`${key}_pct`]}%)"></div>`
+                `<div class="segment-bar-slice" style="width:${bd[`${key}_pct`]}%; background:${color};" title="${label}: ${gramsText(j, bd[`${key}_g`])} (${pctText(bd[`${key}_pct`])})"></div>`
             );
             const rows = FEATURES.filter(({ key }) => key === 'model' || bd[`${key}_pct`] > 0).map(({ key, color, label }) => `
                 <div class="breakdown-item-row">
@@ -4664,7 +5064,7 @@
                         <span style="font-weight:600; color:var(--fg-white);">${label}</span>
                     </div>
                     <div style="font-family:var(--font-mono); text-align:right;">
-                        <strong>${gramsText(j, bd[`${key}_g`])}</strong> (${bd[`${key}_pct`]}%) &bull; <span style="color:var(${key === 'model' ? '--green-bright' : '--fg-muted'});">${costText(j, bd[`${key}_g`])}</span>
+                        <strong>${gramsText(j, bd[`${key}_g`])}</strong> (${pctText(bd[`${key}_pct`])}) &bull; <span style="color:var(${key === 'model' ? '--green-bright' : '--fg-muted'});">${costText(j, bd[`${key}_g`])}</span>
                     </div>
                 </div>`);
 
@@ -4682,8 +5082,8 @@
             if (!fileExists(j)) return cannotStart('Non calcolata: il G-Code di questa stampa non è più sulla stampante.');
             if (report) return cannotStart('Non ancora calcolata per questo file: l&#39;analisi del G-Code si avvia dalla console.');
 
-            const isPending = pendingBreakdowns.has(j.job_id);
-            const error = breakdownErrors.get(j.job_id);
+            const isPending = pendingBreakdowns.has(j.key);
+            const error = breakdownErrors.get(j.key);
             const buttonContent = isPending
                 ? '<span class="live-pulse"></span>Analisi G-Code e ripartizione in corso...'
                 : '⚡ Analizza G-Code &amp; Calcola Ripartizione';
@@ -4691,7 +5091,7 @@
                 <div class="analysis-box">
                     <div style="margin-bottom:8px;">Vuoi calcolare la suddivisione esatta tra filamento dell'oggetto e filamento consumato in supporti, torre di spurgo e brim?</div>
                     ${error ? `<div style="color:#F59E0B; margin-bottom:8px;">${escapeHtml(error)}</div>` : ''}
-                    <button class="btn btn-green" id="btnDrawerAnalysis" onclick="requestBreakdown(selectedJobId)" ${isPending ? 'disabled' : ''}>${buttonContent}</button>
+                    <button class="btn btn-green" id="btnDrawerAnalysis" onclick="requestBreakdown(selectedKey)" ${isPending ? 'disabled' : ''}>${buttonContent}</button>
                 </div>`;
         }
 
@@ -4732,6 +5132,11 @@
                 event.preventDefault();
                 triggerSync();
             }
+        });
+
+        // A printed page tells how old its numbers are
+        window.addEventListener('beforeprint', () => {
+            byId('printDate').textContent = formatItalianDate(report?.createdAt ?? Date.now() / 1000);
         });
 
         // ---------- REPORT ----------

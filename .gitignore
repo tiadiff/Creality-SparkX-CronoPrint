@@ -11,6 +11,10 @@
 # Runtime caches & logs
 *.log
 history_cache.json
+feature_breakdown_cache.json
+
+# Report with the print history of the user
+printer_history.html
 
 # Distribution packages
 dist/

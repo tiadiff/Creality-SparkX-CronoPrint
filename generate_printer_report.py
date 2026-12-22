@@ -3,6 +3,8 @@ SparkX i7 print history report.
 
 Reads the print history and the details of the G-Codes from Moonraker, and writes them into a copy of the page of
 the desktop console (SparkXPrintConsole/wwwroot/index.html), that then works offline and without the console.
+What the console remembers completes them: the jobs that the printer has forgotten, the details of the deleted files
+and the analyses. Its personal notes stay out: a report is made to be shared.
 The rules are the same as in SparkXPrintConsole/PrinterService.cs: a change here belongs there too.
 """
 
@@ -14,6 +16,7 @@ import os
 import re
 import socket
 import sys
+import time
 import urllib.parse
 import urllib.request
 import webbrowser
@@ -28,15 +31,22 @@ IP_CACHE_FILE = os.path.join(SCRIPT_DIR, "printer_ip.cache")
 PAGE_FILE = os.path.join(CONSOLE_DIR, "wwwroot", "index.html")
 PAGE_DATA_MARKER = "const report = null;"
 
-# The analyses are made by the console, that keeps them next to its program
-BREAKDOWN_CACHE_FILES = (
-    os.path.join(SCRIPT_DIR, "feature_breakdown_cache.json"),
-    os.path.join(CONSOLE_DIR, "bin", "Release", "net8.0-windows", "feature_breakdown_cache.json"),
-)
+# Folders where the console can have its data, see UserData.cs
+if os.environ.get("SPARKX_CONSOLE_DATA"):
+    CONSOLE_DATA_DIRS = [os.environ["SPARKX_CONSOLE_DATA"]]
+else:
+    CONSOLE_DATA_DIRS = [
+        os.path.expandvars(r"%APPDATA%\SparkXPrintConsole"),
+        # Its first versions kept them next to the program
+        os.path.join(CONSOLE_DIR, "bin", "Release", "net8.0-windows"),
+    ]
 
-PRINTER_IP = "192.168.78.50"
-PRINTER_PORT = 7125
-COST_PER_KG = 20.0  # Euro / kg, it can be changed in the page
+# For those who do not use the console
+DEFAULT_SETTINGS = {
+    "PrinterIp": "192.168.78.50",
+    "PrinterPort": 7125,
+    "CostPerKg": 20.0,  # Euro / kg, it can be changed in the page
+}
 
 HISTORY_PAGE_SIZE = 100
 PARALLEL_FILE_READS = 8
@@ -46,6 +56,7 @@ READ_TIMEOUT = 10
 FIRST_VALID_TIME = 1704067200  # 2024-01-01: the printer writes older dates until it gets the time from the network
 RESUME_TOLERANCE_SEC = 120
 
+DETAILS_VERSION = 1  # The one of PrinterService.cs: the console can have read the same details
 NOT_AVAILABLE = "N/D"
 UNKNOWN_COLOR = "#64748B"
 DEFAULT_GRAMS_PER_METER = math.pi * 0.875 ** 2 * 1.24  # 1.75 mm PLA, for the files that do not tell their own weight
@@ -72,6 +83,7 @@ PLATE_SETTINGS = {
 
 # Details of a file that cannot be read
 UNKNOWN_DETAILS = {
+    "details_version": 0,
     **dict.fromkeys((
         "time_est_str", "filament_type", "filament_name", "slicer", "total_layers", "max_z", "nozzle_temp",
         "first_layer_nozzle_temp", "bed_temp", "first_layer_bed_temp", "print_profile", "printer_profile",
@@ -85,10 +97,33 @@ UNKNOWN_DETAILS = {
     "slicer_cost_eur": None,
     "supports_enabled": False,
     "has_ironing": False,
-    "has_only_model": False,
+    "breakdown": None,
     "planned_g": 0.0,
     "grams_per_meter": DEFAULT_GRAMS_PER_METER,
 }
+
+
+# ---------- DATA OF THE CONSOLE ----------
+
+def read_console_file(name, kind):
+    """Content of a file of the console, an empty one when it is missing or damaged."""
+    for path in (Path(folder, name) for folder in CONSOLE_DATA_DIRS):
+        try:
+            content = json.loads(path.read_text(encoding="utf-8-sig"))
+        except FileNotFoundError:
+            continue
+        except (OSError, ValueError):
+            content = None
+        if isinstance(content, kind):
+            return content
+        print(f"Attenzione: {path} non è leggibile, il report ne fa a meno.")
+        break
+    return kind()
+
+
+def load_known_jobs():
+    """Jobs that the console remembers. It has still to convert those of its first versions, without details version."""
+    return [job for job in read_console_file("history_cache.json", list) if "details_version" in job]
 
 
 # ---------- PRINTER ADDRESS ----------
@@ -128,9 +163,9 @@ def get_local_ip():
         return ""
 
 
-def discover_printer_ip(port):
+def discover_printer_ip(console_ip, port):
     """Try the known addresses, then every host of their networks and of the one of this PC."""
-    known_ips = list(dict.fromkeys(ip for ip in (load_cached_ip(), PRINTER_IP) if ip))
+    known_ips = list(dict.fromkeys(ip for ip in (console_ip, load_cached_ip()) if ip))
     for ip in known_ips:
         if is_moonraker_host(ip, port, timeout=0.8):
             return ip
@@ -184,6 +219,10 @@ def format_duration(seconds):
     if hours == 0 and minutes < 5:
         parts.append(f"{rem_sec}s")
     return " ".join(parts)
+
+
+def format_megabytes(size):
+    return f"{size / (1024 * 1024):.2f}"
 
 
 def format_timestamp(seconds):
@@ -268,14 +307,14 @@ def read_file_details(base_url, path):
         head, size = read_range(url, 0, HEAD_BYTES - 1)
         details.update(describe_head(head, size))
         tail, _ = read_range(url, max(0, size - TAIL_BYTES), size)
-        details.update(describe_tail(GcodeSettings(tail)))
+        details.update(describe_tail(GcodeSettings(tail)), details_version=DETAILS_VERSION)
     except (OSError, HTTPException):
         pass
     return details
 
 
 def describe_head(head, size):
-    details = {"file_size_mb": f"{size / (1024 * 1024):.2f}"}
+    details = {"file_size_mb": format_megabytes(size)}
 
     thumbnails = re.findall(r";\s*thumbnail begin\s+(\d+)x\d+\s+\d+\s*\n((?:;[^\n]*\n)+?);\s*thumbnail end", head)
     if thumbnails:
@@ -317,7 +356,11 @@ def describe_tail(settings):
     else:
         support_label = "Tree" if "tree" in support_type.lower() else "Standard"
 
+    # These files need no analysis: there is nothing but the model
     has_no_brim = brim_type == "no_brim" or brim_width in ("0", NOT_AVAILABLE)
+    if enable_support == "0" and has_no_brim and settings.get("enable_prime_tower") != "1":
+        details["breakdown"] = {"model_pct": 100.0, "support_pct": 0.0, "prime_tower_pct": 0.0, "brim_pct": 0.0}
+
     details.update({
         "time_est_str": settings.get("estimated printing time (normal mode)", "estimated printing time (silent mode)"),
         "print_profile": settings.get("print_settings_id"),
@@ -348,7 +391,6 @@ def describe_tail(settings):
         "supports_enabled": enable_support == "1",
         "support_type": support_type,
         "support_label": support_label,
-        "has_only_model": enable_support == "0" and has_no_brim and settings.get("enable_prime_tower") != "1",
     })
     return details
 
@@ -399,17 +441,6 @@ def describe_filaments(settings):
 
 # ---------- FEATURE BREAKDOWN ----------
 
-def load_breakdown_cache():
-    cache = {}
-    for path in BREAKDOWN_CACHE_FILES:
-        try:
-            with open(path, encoding="utf-8") as f:
-                cache.update(json.load(f))
-        except (OSError, ValueError):
-            pass
-    return cache
-
-
 def find_percentages(filename, details, breakdown_cache):
     """Shares of model, supports, tower and brim in a file, or None when only an analysis can tell them."""
     entry = breakdown_cache.get(os.path.basename(filename))
@@ -418,12 +449,14 @@ def find_percentages(filename, details, breakdown_cache):
         sizes = {entry.get("file_size_mb"), details["file_size_mb"]} - {None, NOT_AVAILABLE}
         if len(sizes) < 2:
             return entry
-    if details["has_only_model"]:
-        return {"model_pct": 100.0, "support_pct": 0.0, "prime_tower_pct": 0.0, "brim_pct": 0.0}
-    return None
+    return details["breakdown"]
 
 
-def build_breakdown(percentages, used_g):
+def build_breakdown(filename, details, used_g, breakdown_cache):
+    percentages = find_percentages(filename, details, breakdown_cache)
+    if not percentages:
+        return None
+
     waste = ("support", "prime_tower", "brim")
     breakdown = {"has_breakdown": True}
     for feature in ("model", *waste):
@@ -446,21 +479,18 @@ def fetch_moonraker(base_url, endpoint):
         raise RuntimeError(f"a {base_url} non risponde Moonraker.") from None
 
 
-def fetch_history_jobs(base_url, limit=0):
-    """Read the print history page by page, newest first. limit=0 reads every record."""
+def fetch_history_jobs(base_url):
+    """Read the whole print history page by page, newest first."""
     jobs = []
     seen_ids = set()
-    start = 0
-    while limit <= 0 or len(jobs) < limit:
-        page = fetch_moonraker(base_url, f"server/history/list?limit={HISTORY_PAGE_SIZE}&start={start}")["jobs"]
+    while True:
+        page = fetch_moonraker(base_url, f"server/history/list?limit={HISTORY_PAGE_SIZE}&start={len(jobs)}")["jobs"]
         # A print that starts meanwhile shifts the pages, so records can come back twice
         new_jobs = [job for job in page if job["job_id"] not in seen_ids]
         if not new_jobs:
-            break
+            return jobs
         jobs.extend(new_jobs)
         seen_ids.update(job["job_id"] for job in new_jobs)
-        start += len(page)
-    return jobs[:limit] if limit > 0 else jobs
 
 
 def find_running_job_id(base_url, jobs):
@@ -480,14 +510,18 @@ def find_running_job_id(base_url, jobs):
     return latest["job_id"] if active_file in ("", latest_file) else None
 
 
-def read_files(base_url, filenames):
+def fetch_file_sizes(base_url):
+    """Sizes in bytes of the files on the printer, by path."""
+    return {file["path"]: file["size"] for file in fetch_moonraker(base_url, "server/files/list?root=gcodes")}
+
+
+def read_files(base_url, filenames, paths_on_printer):
     """Details of the files that are still on the printer, by their name in the history."""
-    paths = [file["path"] for file in fetch_moonraker(base_url, "server/files/list?root=gcodes")]
-    paths_by_name = {os.path.basename(path): path for path in reversed(paths)}
+    paths_by_name = {os.path.basename(path): path for path in reversed(paths_on_printer)}
 
     # A file moved to another folder is still known by its name
     known_paths = {
-        filename: filename if filename in paths else paths_by_name.get(os.path.basename(filename))
+        filename: filename if filename in paths_on_printer else paths_by_name.get(os.path.basename(filename))
         for filename in filenames
     }
     found = {filename: path for filename, path in known_paths.items() if path}
@@ -547,6 +581,48 @@ def find_resumed_jobs(records):
     return resumed_jobs
 
 
+def is_same_job(known, record):
+    """The ID is not enough: the IDs start again when the printer is reset."""
+    if known["timestamp"] >= FIRST_VALID_TIME:
+        return abs(known["timestamp"] - get_job_times(record)[0]) < 1
+    return known["filename"] == (record.get("filename") or "")
+
+
+def split_known_jobs(known_jobs, records):
+    """Jobs of the console that are still on the printer, by ID, and those that only the console remembers."""
+    records_by_id = {record["job_id"]: record for record in records}
+    jobs_on_printer = {}
+    archived_jobs = []
+    for job in known_jobs:
+        record = records_by_id.get(job["job_id"])
+        if record and is_same_job(job, record):
+            jobs_on_printer[job["job_id"]] = job
+        else:
+            archived_jobs.append(job)
+    return jobs_on_printer, archived_jobs
+
+
+def keep_archived_links(resumed_jobs, jobs_on_printer, archived_jobs):
+    """Of a print and the one that resumes it, the printer may have lost only one.
+
+    Without their link the time and the filament of the first would be counted twice.
+    """
+    archived_ids = {job["job_id"] for job in archived_jobs}
+    for job_id, job in jobs_on_printer.items():
+        if job["resumes"] and job["resumes"] not in jobs_on_printer:
+            resumed_jobs[job_id] = job["resumes"]
+        if job["resumed_by"] in archived_ids:
+            resumed_jobs[job["resumed_by"]] = job_id
+
+
+def choose_details(known, read):
+    """What the console has read comes first: the file can have been deleted since then, or replaced by another one."""
+    choices = [details for details in (known, read) if details]
+    complete = [details for details in choices if details["details_version"] == DETAILS_VERSION]
+    chosen = next(iter(complete + choices), {})
+    return {name: chosen.get(name, unknown) for name, unknown in UNKNOWN_DETAILS.items()}
+
+
 def build_job(record, details, running_job_id, resumed_jobs, breakdown_cache):
     """Complete the details of a file with what the history tells about one of its prints."""
     job_id = record["job_id"]
@@ -564,20 +640,22 @@ def build_job(record, details, running_job_id, resumed_jobs, breakdown_cache):
         status = "interrupted"
 
     delta_pct = None
+    delta_str = ""
     estimated_sec = parse_time_str_to_seconds(details["time_est_str"])
     if status == "completed" and print_duration > 10 and estimated_sec:
         delta_pct = (print_duration - estimated_sec) / estimated_sec * 100
+        delta_str = f"{delta_pct:+.1f}%" if round(delta_pct, 1) else "0.0%"  # Never "-0.0%"
 
     # A print stopped before the first extrusion can log only its initial retraction
     extruded_m = max(usage.get("filament_used") or 0, 0) / 1000
     # Completed prints follow the slicer weight, the others only what was really extruded
     follows_plan = status == "completed" and details["planned_g"] > 0
     used_g = round(details["planned_g"] if follows_plan else extruded_m * details["grams_per_meter"], 2)
-    percentages = find_percentages(filename, details, breakdown_cache)
 
     return {
         **details,
         "job_id": job_id,
+        "is_archived": False,
         "resumes": resumed_jobs.get(job_id),
         "resumed_by": resumed_by,
         "filename": filename,
@@ -594,32 +672,69 @@ def build_job(record, details, running_job_id, resumed_jobs, breakdown_cache):
         "total_duration": total_duration,
         "total_duration_str": format_duration(total_duration),
         "delta_pct": delta_pct,
-        "delta_str": "" if delta_pct is None else f"{delta_pct:+.1f}%",
+        "delta_str": delta_str,
         "filament_m": round(extruded_m, 2),
         "filament_g": used_g,
         # A record without end time was never closed: its zeros are missing data, not real values
         "usage_recorded": used_g > 0 or print_duration > 0 or (usage.get("end_time") or 0) > 0,
         "filaments": split_usage(details["filaments"], used_g, extruded_m),
-        "breakdown": build_breakdown(percentages, used_g) if percentages else None,
+        "breakdown": build_breakdown(filename, details, used_g, breakdown_cache),
+    }
+
+
+def build_archived_job(known, file_sizes, breakdown_cache):
+    """A job that the printer no longer has in its history. Its file may still be there."""
+    status = "interrupted" if known["status"] == "in_progress" else known["status"]  # Nobody can tell how it ended
+    size = file_sizes.get(known["filename"])
+    return {
+        **known,
+        "is_archived": True,
+        # Another file can have the same name
+        "file_exists": size is not None and known["file_size_mb"] in (NOT_AVAILABLE, format_megabytes(size)),
+        "status": status,
+        "status_group": get_status_group(status),
+        "status_label": get_status_label(status),
+        "breakdown": build_breakdown(known["filename"], known, known["filament_g"], breakdown_cache),
     }
 
 
 def fetch_printer_history(ip, port, limit=0):
+    """Jobs of the printer, and those that only the console remembers, newest first. limit=0 returns all of them."""
     base_url = f"http://{ip}:{port}"
     print(f"Lettura dello storico da {ip}:{port}...")
-    records = fetch_history_jobs(base_url, limit)
-    print(f"Lavori nello storico: {len(records)}")
+    # All of it, even with a limit: the jobs of the console that are not there are taken for archived ones
+    records = fetch_history_jobs(base_url)
+    known_jobs, archived_jobs = split_known_jobs(load_known_jobs(), records)
+    print(f"Lavori nello storico: {len(records)}, solo nell'archivio della console: {len(archived_jobs)}")
 
     running_job_id = find_running_job_id(base_url, records)
     resumed_jobs = find_resumed_jobs(records)
-    files = read_files(base_url, {record["filename"] for record in records if record.get("filename")})
-    breakdown_cache = load_breakdown_cache()
-    return [
-        build_job(
-            record, files.get(record.get("filename"), UNKNOWN_DETAILS), running_job_id, resumed_jobs, breakdown_cache
-        )
-        for record in records
-    ]
+    keep_archived_links(resumed_jobs, known_jobs, archived_jobs)
+
+    entries = [(get_job_times(record)[0], record, known_jobs.get(record["job_id"])) for record in records]
+    entries += [(job["timestamp"], None, job) for job in archived_jobs]
+    entries.sort(key=lambda entry: entry[0], reverse=True)
+    if limit > 0:
+        entries = entries[:limit]
+
+    file_sizes = fetch_file_sizes(base_url)
+    files = read_files(base_url, {
+        record["filename"]
+        for _, record, known in entries
+        if record and record.get("filename") and not (known and known["details_version"] == DETAILS_VERSION)
+    }, file_sizes)
+
+    breakdown_cache = read_console_file("feature_breakdown_cache.json", dict)
+    jobs = []
+    for _, record, known in entries:
+        if record:
+            details = choose_details(known, files.get(record.get("filename")))
+            jobs.append(build_job(record, details, running_job_id, resumed_jobs, breakdown_cache))
+        else:
+            jobs.append(build_archived_job(known, file_sizes, breakdown_cache))
+    for number, job in enumerate(jobs):
+        job["key"] = str(number)  # For the page: an archived job can have the same ID of another one
+    return jobs
 
 
 # ---------- REPORT ----------
@@ -632,14 +747,7 @@ def load_page():
     return page
 
 
-def write_report(page, jobs, printer_ip, printer_port, output_path):
-    report = {
-        "createdAt": int(datetime.datetime.now().timestamp()),
-        "printerIp": printer_ip,
-        "printerPort": printer_port,
-        "costPerKg": COST_PER_KG,
-        "jobs": jobs,
-    }
+def write_report(page, report, output_path):
     # Escaped: a "</script>" in the name of a file would end the script of the page
     data = json.dumps(report).replace("<", "\\u003c")
     with open(output_path, "w", encoding="utf-8", newline="\n") as f:
@@ -649,19 +757,28 @@ def write_report(page, jobs, printer_ip, printer_port, output_path):
 def main():
     parser = argparse.ArgumentParser(description="Genera il report HTML dello storico stampe della SparkX i7.")
     parser.add_argument("--ip", help="indirizzo della stampante (se manca viene cercata nella rete locale)")
-    parser.add_argument("--port", type=int, default=PRINTER_PORT, help="porta di Moonraker")
-    parser.add_argument("--limit", type=int, default=0, help="numero massimo di lavori da leggere (0 = tutti)")
+    parser.add_argument("--port", type=int, help="porta di Moonraker (se manca vale quella della console)")
+    parser.add_argument("--limit", type=int, default=0, help="numero massimo di lavori nel report (0 = tutti)")
     parser.add_argument("--output", default="printer_history.html", help="file HTML da scrivere")
     parser.add_argument("--open", action="store_true", help="apre il report nel browser")
     args = parser.parse_args()
 
     output_path = Path(args.output).resolve()
+    settings = {**DEFAULT_SETTINGS, **read_console_file("appsettings.json", dict)}
+    port = args.port or settings["PrinterPort"]
     try:
         page = load_page()
-        printer_ip = args.ip or discover_printer_ip(args.port)
-        jobs = fetch_printer_history(printer_ip, args.port, args.limit)
+        printer_ip = args.ip or discover_printer_ip(settings["PrinterIp"], port)
+        jobs = fetch_printer_history(printer_ip, port, args.limit)
         save_cached_ip(printer_ip)
-        write_report(page, jobs, printer_ip, args.port, output_path)
+        report = {
+            "createdAt": int(time.time()),
+            "printerIp": printer_ip,
+            "printerPort": port,
+            "costPerKg": settings["CostPerKg"],
+            "jobs": jobs,
+        }
+        write_report(page, report, output_path)
     except (OSError, HTTPException, RuntimeError) as error:
         sys.exit(f"Report non generato: {error}")
 

@@ -1,6 +1,31 @@
 # Changelog
 
-## 2026-12-22
+## 2026-12-22 (v1.4.0)
+### Added
+- Added the maintenance plan (`MaintenancePlan.cs`): the `Manutenzione` button tells how many tasks are due, by the hours of print that the history counts since the last time; the tasks can be added, changed, deleted and marked as done. The intervals of the first plan are only a starting point, not figures of the manufacturer.
+- Added the archive: the jobs that the printer removes from its history stay in the console, marked with 🗄️, found by searching `archivio` and counted in statistics and maintenance; they can be deleted one by one or all together.
+- Added to the confirmation of a reprint how long it takes, when it would end, the filament it needs with its cost, and what goes in every slot.
+- Added to the settings the folder of the data of the console, with a button that opens it.
+- Added the environment variable `SPARKX_CONSOLE_DATA`, which chooses another data folder for console and report, for example for a second printer.
+- Added to the printed page and its PDF the date of the data.
+- Added to `generate_printer_report.py` what the console remembers: the archived jobs, the details of the files deleted from the printer, the analyses, and the address, port and rate of its settings. Added its `--port` option.
+### Changed
+- Moved settings, history and feature breakdowns to `%APPDATA%\SparkXPrintConsole` (`UserData.cs`), where the personal notes already were: a new version, unzipped anywhere, goes on with them. The first start copies the files that the earlier versions kept next to the program, and leaves the originals there.
+- Allowed one open console for each data folder: when the open one is another copy of the program, a message tells where it is.
+- Wrote every decimal with the comma, and the totals of 1 kg or more in kilograms; the search finds both `0,4` and `0.4`.
+- Stopped publishing `printer_history.html` and `feature_breakdown_cache.json`, now ignored by Git, and took the screenshots of `README.md` again with made-up prints.
+- Added v1.4.0 release notes to `README.md` and prepared GitHub release `v1.4.0`.
+### Fixed
+- Kept the history when its file cannot be read, instead of starting again from the jobs still on the printer: a damaged file is set aside with the date in its name (`history_cache_danneggiato_<date>.json`), and one in use by another program is left as it is and tried again at every sync.
+- Kept the feature breakdowns already calculated when their file cannot be read: the next analysis replaced them all.
+- Stopped replacing the settings that cannot be read with the initial ones.
+- Tried again to write a file in use by another program, and reported the saves that fail in the end (`SafeFile.cs`).
+- Told apart the jobs with the same ID: the printer counts from the start again when its history is reset.
+- Kept the link between a resumed print and the one it comes from when only one of them is still on the printer.
+- Removed the minus sign from the differences that round to zero (`-0,0%`).
+- Made `generate_printer_report.py` report the damaged files of the console and go on without them.
+
+## 2026-12-22 (v1.3.0)
 ### Added
 - Added the `Statistiche` view: hours, filament, cost or jobs by day, week or month, outcomes and reasons of the interruptions, printed object against waste, rankings of filaments and projects that open their jobs.
 - Added the period filter, and a bar with the count and the totals of the jobs that the filters keep.
