@@ -58,7 +58,7 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 * **Multi-Color Visual Breakdown:** Interactive multi-color segmented progress bars and individual filament cards in the Slide-Over Inspector drawer, list feed, and plate gallery.
 
 ### 3. Finished Model vs. Waste Feature Breakdown (Prime Tower, Support, Brim)
-* **Extrusion Move Classifier:** Performs streaming relative extrusion analysis (`G0`-`G3 ... E<val>`, arcs and retractions included) along G-code feature tags:
+* **Extrusion Move Classifier:** Follows the extruder through the moves of the file (`G0`-`G3 ... E<val>`, relative or absolute, arcs and retractions included) along G-code feature tags:
   * **Finished Model:** Outer wall, Inner wall, Sparse infill, Solid infill, Top surface, Bridge infill
   * **Prime / Wipe Tower:** Toolhead purge and purge tower volume during color changes
   * **Supports:** Tree support, Standard support, and Support interface structures
@@ -72,6 +72,7 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 * **Progress Outside the Page:** Repeats the progress in the window title, on the taskbar and in the notification area.
 * **Windows Notices:** Tells when a print ends, is interrupted or stays paused for more than a minute. The notices can be turned off in the settings.
 * **Automatic Sync:** Updates the history when a print starts or ends, and when the printer is back online.
+* **Prints Ended Meanwhile:** After a time without the console or the printer, lists the prints that ended since the last sync, with their outcome and a link to each one.
 * **Chamber Camera:** Directly embeds the printer's WebRTC video stream (port 8000) alongside active print metrics, with a single-click full-screen modal viewport and backdrop blur for detailed first-layer and print progress monitoring. A camera that does not answer is tried again every 30 seconds.
 
 ### 5. Comprehensive Print Telemetry Views
@@ -79,7 +80,9 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 * **Plate Gallery View:** Responsive visual card grid focusing on 3D rendered thumbnails, multi-color badges, and rapid visual status assessment.
 * **Data Table View:** High-density tabular layout with sortable columns, multi-color indicators, and nozzle/support details.
 * **Statistics View:** Hours, filament, cost or number of jobs by day, week or month; outcomes and reasons of the interruptions; real duration against the slicer estimate; finished model against waste; rankings of filaments and projects that open their jobs with a click.
-* **Slide-Over Inspector Drawer:** Detailed side panel exposing deep slicer parameters, multi-filament itemized cards, model vs. waste breakdown bars, mechanical kinematics, temperatures, and one-click remote reprint dispatch via Moonraker, as long as the file is still on the printer.
+* **Slide-Over Inspector Drawer:** Detailed side panel exposing deep slicer parameters, multi-filament itemized cards, model vs. waste breakdown bars, mechanical kinematics, temperatures, and one-click remote reprint dispatch via Moonraker, as long as the file is still on the printer. Two buttons and the arrow keys move to the previous or next job of the list.
+* **Other Prints of the Project:** The Inspector drawer lists the other prints of the same project, with their outcome, duration and cost, and only the settings that differ from the job on screen.
+* **Personal Notes:** Every job has room for a note, such as how the print went or what to change. It is saved while it is written, shown in the list, found by the text search and exported to CSV.
 * **Filters & Totals:** Status, period, nozzle, supports, and text search apply to every view. A bar shows how many jobs they keep, with their totals, and the CSV export writes only those jobs, in the same order and with the separators of the PC language.
 * **Resumed Prints Counted Once:** The record of a print resumed after an interruption already includes what came before: its time and filament are counted once, and the Inspector drawer links the two jobs.
 
@@ -91,7 +94,7 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 
 ### 7. Standalone HTML Snapshot Generator
 * Includes a lightweight Python script (`generate_printer_report.py`) and Windows batch runner (`Genera_Report_Stampe.bat`) to generate offline, self-contained HTML reports (`printer_history.html`) with full multi-filament and breakdown visualization without compiling .NET binaries.
-* The report is the page of the console (`SparkXPrintConsole/wwwroot/index.html`) filled with the data: it has the same views, filters and statistics, without the actions that need the printer.
+* The report is the page of the console (`SparkXPrintConsole/wwwroot/index.html`) filled with the data: it has the same views, filters and statistics, without the personal notes and the actions that need the printer.
 
 ---
 
@@ -102,12 +105,15 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 * [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) or .NET 8.0 Desktop Runtime
 * [Microsoft Edge WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/) (pre-installed on Windows 11 and modern Windows 10)
 
+### Quick Start (Release Package)
+Unzip the package of the [latest release](https://github.com/tiadiff/Creality-SparkX-CronoPrint/releases/latest) and launch `SparkXPrintConsole.exe`. To update, unzip the new version over the old one: the settings and the history stay in their folder.
+
 ### Quick Start (Desktop Console)
 Launch the desktop console via the included batch script:
 ```powershell
 .\deletable_Avvia_SparkX_Console.bat
 ```
-*(This opens the command prompt and launches `SparkXPrintConsole.exe` directly, providing embedded real-time live telemetry, webcam streaming, and job history inside the desktop application window without launching any external browser).*
+*(This opens the command prompt, compiles the sources that changed since the last start, and launches `SparkXPrintConsole.exe` directly, providing embedded real-time live telemetry, webcam streaming, and job history inside the desktop application window without launching any external browser).*
 
 If the printer does not answer at the configured address, the console searches the local network for it and stores the new address. Only one console stays open: launching it again brings the open one to the front.
 
@@ -115,6 +121,13 @@ Alternatively, build and run from source in Release configuration:
 ```powershell
 dotnet build SparkXPrintConsole -c Release
 .\SparkXPrintConsole\bin\Release\net8.0-windows\SparkXPrintConsole.exe
+```
+
+The console keeps settings, history and feature breakdowns next to its EXE, and the personal notes in `%APPDATA%\SparkXPrintConsole\job_notes.json`, where every version of the console finds them.
+
+The package of a release (`v<version>.zip`, without the data of the PC that builds it) is made with:
+```powershell
+dotnet build SparkXPrintConsole -c Release -t:ReleaseZip
 ```
 
 ### Standalone HTML Report
@@ -159,11 +172,12 @@ This queries Moonraker, extracts G-code metadata, produces `printer_history.html
 │   ├── PrinterDiscovery.cs         # Local network search when the printer changes address
 │   ├── Models.cs                   # Strongly-typed print job & telemetry entities
 │   ├── AppSettings.cs              # JSON configuration persistence
+│   ├── JobNotes.cs                 # Personal notes about the prints, kept in the user profile
 │   ├── SafeFile.cs                 # File writes that an interruption cannot leave half done
 │   ├── app.ico                     # Application icon
 │   └── wwwroot/index.html          # High-contrast dark-mode dashboard UI (emerald accents), also used by the report
 ├── docs/statistics.png             # Statistics view shown in this document
-├── deletable_Avvia_SparkX_Console.bat  # Launcher script: opens CMD prompt and starts SparkXPrintConsole.exe
+├── deletable_Avvia_SparkX_Console.bat  # Launcher script: compiles the sources and starts SparkXPrintConsole.exe
 ├── Genera_Report_Stampe.bat        # Batch script: generates standalone printer_history.html & opens browser
 ├── generate_printer_report.py      # Standalone Python Moonraker history & range extractor
 ├── feature_breakdown_cache.json    # Feature breakdowns already analyzed, read by the report

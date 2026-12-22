@@ -45,6 +45,12 @@
             display: none !important;
         }
 
+        /* Where the keyboard is. The fields show it with their border instead */
+        :focus-visible {
+            outline: 2px solid var(--green);
+            outline-offset: 1px;
+        }
+
         /* A report has no console behind it */
         .report .host-only {
             display: none;
@@ -648,8 +654,12 @@
 
         [data-job]:focus-visible,
         [data-pick]:focus-visible {
-            outline: 2px solid var(--green);
             outline-offset: -2px;
+        }
+
+        /* A row that comes back on screen does not end up under the header of the table */
+        [data-job] {
+            scroll-margin: 56px 0 12px;
         }
 
         .empty-view {
@@ -760,6 +770,18 @@
             flex-wrap: wrap;
             gap: 6px;
             align-items: center;
+        }
+
+        /* The personal note of a job: two lines on screen, all of it on paper */
+        .job-note {
+            display: -webkit-box;
+            -webkit-box-orient: vertical;
+            -webkit-line-clamp: 2;
+            overflow: hidden;
+            margin-top: 8px;
+            font-size: 13px;
+            line-height: 1.5;
+            overflow-wrap: anywhere;
         }
 
         /* CLARIFIED LABELS FOR NOZZLE, LAYER, INFILL (Reflecting uploaded image feedback) */
@@ -1562,6 +1584,16 @@
             display: flex;
         }
 
+        /* The page behind an overlay does not scroll. Where the scrollbar was the space stays, or everything would move */
+        @media screen {
+            .overlay-open {
+                overflow: hidden;
+            }
+            .overlay-open.has-scrollbar {
+                scrollbar-gutter: stable;
+            }
+        }
+
         /* SIDE INSPECTOR DRAWER */
         .drawer-overlay {
             background: rgba(0, 0, 0, 0.65);
@@ -1627,6 +1659,49 @@
             color: var(--fg-white);
         }
 
+        .drawer-close:disabled {
+            opacity: 0.35;
+            cursor: default;
+        }
+
+        .drawer-controls {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .drawer-position {
+            margin-right: 4px;
+            font-family: var(--font-mono);
+            font-size: 12px;
+            color: var(--fg-muted);
+            white-space: nowrap;
+        }
+
+        .drawer-subtitle {
+            margin-top: 2px;
+            font-family: var(--font-mono);
+            font-size: 12px;
+            color: var(--fg-muted);
+            word-break: break-all;
+        }
+
+        .text-button {
+            margin-top: 6px;
+            background: none;
+            border: none;
+            color: var(--green-bright);
+            font-family: inherit;
+            font-size: 13px;
+            text-align: left;
+            cursor: pointer;
+        }
+
+        .text-button:hover {
+            text-decoration: underline;
+            text-underline-offset: 2px;
+        }
+
         .drawer-viewport {
             height: 200px;
             flex-shrink: 0;
@@ -1650,6 +1725,54 @@
             display: flex;
             gap: 0.65rem;
             margin-bottom: 1.25rem;
+        }
+
+        .note-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: baseline;
+        }
+
+        /* THE OTHER PRINTS OF THE PROJECT */
+        .other-print {
+            padding: 9px 6px;
+            border-bottom: 1px solid var(--border-faint);
+            user-select: none;
+        }
+
+        .other-print:hover {
+            background: var(--bg-elevated);
+        }
+
+        .other-print-head {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 2px 10px;
+            margin-bottom: 7px;
+            font-size: 13px;
+        }
+
+        .other-print .tag-pill {
+            flex-wrap: wrap;
+        }
+
+        .other-print-filament {
+            white-space: nowrap;
+        }
+
+        .other-print-filament .color-dot {
+            margin-right: 5px;
+        }
+
+        .other-print-usage {
+            margin-left: auto;
+            font-family: var(--font-mono);
+            color: var(--fg-white);
+        }
+
+        .other-prints-button {
+            margin-top: 0.85rem;
         }
 
         .spec-block-title {
@@ -1809,6 +1932,17 @@
             border-color: var(--green);
         }
 
+        /* As tall as its text */
+        .note-input {
+            display: block;
+            field-sizing: content;
+            min-height: 36px;
+            max-height: 240px;
+            resize: vertical;
+            font-family: inherit;
+            line-height: 1.5;
+        }
+
         .form-check {
             display: flex;
             align-items: flex-start;
@@ -1934,6 +2068,15 @@
             }
             .spec-grid-2 {
                 grid-template-columns: minmax(0, 1fr);
+            }
+            .drawer-panel {
+                padding: 1rem;
+            }
+        }
+
+        @media screen and (max-width: 480px) {
+            .drawer-position {
+                display: none;
             }
         }
 
@@ -2135,6 +2278,14 @@
 
             .feed-tags {
                 gap: 3px;
+            }
+
+            .job-note {
+                display: block;
+                margin-top: 2px;
+                font-size: 5.8pt;
+                line-height: 1.2;
+                white-space: pre-line;
             }
 
             .feed-col-specs {
@@ -2575,9 +2726,15 @@
             <div class="drawer-header">
                 <div>
                     <div style="font-size:16px; font-weight:700; color:var(--fg-white); overflow-wrap:anywhere;" id="modalTitle"></div>
-                    <div style="font-family:var(--font-mono); font-size:12px; color:var(--fg-muted); word-break:break-all; margin-top:2px;" id="modalFilename"></div>
+                    <div class="drawer-subtitle" id="modalFilename"></div>
+                    <button class="text-button" id="otherPrintsLink" onclick="byId('otherPrints').scrollIntoView({ behavior: 'smooth' })"></button>
                 </div>
-                <button class="drawer-close" onclick="closeOverlay()" aria-label="Chiudi">&times;</button>
+                <div class="drawer-controls">
+                    <span class="drawer-position" id="jobPosition" title="Posizione nell'elenco, con i filtri e l'ordine scelti"></span>
+                    <button class="drawer-close" id="btnPreviousJob" onclick="openNeighbour(-1)" aria-label="Lavoro precedente" title="Precedente (freccia sinistra)">&lsaquo;</button>
+                    <button class="drawer-close" id="btnNextJob" onclick="openNeighbour(1)" aria-label="Lavoro successivo" title="Successivo (freccia destra)">&rsaquo;</button>
+                    <button class="drawer-close" onclick="closeOverlay()" aria-label="Chiudi">&times;</button>
+                </div>
             </div>
 
             <div class="drawer-viewport" id="modalImgWrap"></div>
@@ -2585,6 +2742,15 @@
             <div class="drawer-actions-row host-only">
                 <button class="btn btn-green" id="btnDrawerReprint" onclick="reprintCurrentJob()">Ristampa File</button>
                 <button class="btn" id="btnDrawerDownload" onclick="downloadCurrentGcode()">Scarica .GCODE</button>
+            </div>
+
+            <div class="host-only">
+                <div class="note-header">
+                    <label class="form-label" for="noteInput">Note personali</label>
+                    <span class="stats-note" id="noteState" role="status"></span>
+                </div>
+                <textarea class="form-input note-input" id="noteInput" maxlength="2000" rows="1" oninput="onNoteInput()" onblur="saveNotes()"
+                    placeholder="Com'è andata, cosa cambiare la prossima volta..."></textarea>
             </div>
 
             <div id="modalDetails"></div>
@@ -2677,6 +2843,9 @@
         let analysis = null; // Of the missing G-Codes, while it runs: the job of the moment, the ones waiting and the outcomes
         const pickedRows = {}; // The row chosen in a ranking of the statistics, by kind of ranking
         const expandedRankings = new Set();
+        let notes = new Map(); // The personal notes that the console keeps, by job_id
+        const unsavedNotes = new Map(); // The ones whose last change the console has not confirmed yet
+        let endedJobIds = []; // Told by the notice that is still open
 
         const byId = id => document.getElementById(id);
 
@@ -2752,7 +2921,7 @@
             init(msg) {
                 applySettings(msg);
                 showView(msg.viewMode);
-                showJobs(msg.jobs);
+                showJobs(msg.jobs, msg.notes);
             },
             settings_updated(msg) {
                 applySettings(msg);
@@ -2765,7 +2934,8 @@
             history_updated(msg) {
                 setSyncing(false);
                 showNotice('sync', msg.notice);
-                showJobs(msg.jobs);
+                showJobs(msg.jobs, msg.notes);
+                showEndedJobs(msg.endedJobIds);
             },
             sync_failed(msg) {
                 setSyncing(false);
@@ -2786,6 +2956,9 @@
                 if (msg.jobId === analysis?.current) goOnWithAnalysis(msg);
                 else filterJobs();
                 if (msg.jobId === selectedJobId) refreshInspector();
+            },
+            note_saved(msg) {
+                confirmNote(msg);
             },
             camera_content(msg) {
                 if (frameUrls[msg.frameId] === cameraUrl()) showCameraState(msg.frameId, !msg.isError);
@@ -2809,8 +2982,10 @@
 
         const findJob = jobId => allJobs.find(j => j.job_id === jobId);
 
-        function showJobs(jobs) {
+        // Without the stored notes, because their file cannot be read, the ones on screen stay
+        function showJobs(jobs, storedNotes) {
             allJobs = jobs ?? [];
+            if (storedNotes) notes = new Map(Object.entries(storedNotes));
             searchTexts = new Map(allJobs.map(j => [j.job_id, searchTextOf(j)]));
             updateFilterOptions();
             renderAll();
@@ -2832,21 +3007,49 @@
             byId('costPerKgInput').value = costPerKg.toFixed(2);
         }
 
+        const findNotice = source => byId('noticeStack').querySelector(`[data-source="${source}"]`);
+        const showNotice = (source, message, kind) => showNoticeHtml(source, message && escapeHtml(message), kind);
+
         // Every source has a notice of its own: the outcome of a sync does not hide the one of a download
-        function showNotice(source, message, kind = 'info') {
-            const stack = byId('noticeStack');
-            stack.querySelector(`[data-source="${source}"]`)?.remove();
-            if (!message) return;
+        function showNoticeHtml(source, html, kind = 'info') {
+            findNotice(source)?.remove();
+            if (!html) return;
 
             const notice = document.createElement('div');
             notice.className = `notice ${kind}`;
             notice.dataset.source = source;
             notice.innerHTML = `
                 <span class="live-pulse"></span>
-                <span class="notice-text">${escapeHtml(message)}</span>
+                <span class="notice-text">${html}</span>
                 <button class="drawer-close" onclick="this.parentElement.remove()" aria-label="Chiudi">&times;</button>`;
-            stack.append(notice);
+            byId('noticeStack').append(notice);
             if (kind === 'info') setTimeout(() => notice.remove(), 8000);
+        }
+
+        const MAX_ENDED_JOBS = 5;
+
+        // What happened while the console was closed, or without the printer. A notice that is still open takes in the new ones
+        function showEndedJobs(jobIds = []) {
+            if (jobIds.length === 0) return;
+
+            endedJobIds = [...new Set([...jobIds, ...(findNotice('ended') ? endedJobIds : [])])];
+            const jobs = endedJobIds.map(findJob).filter(Boolean);
+            const outcomeOf = j => j.status_label.charAt(0).toLowerCase() + j.status_label.slice(1);
+            const names = jobs.slice(0, MAX_ENDED_JOBS).map(j => `${jobLink(j.job_id, j.project_name)} (${escapeHtml(outcomeOf(j))})`);
+            const others = jobs.length > MAX_ENDED_JOBS ? ` e altre ${jobs.length - MAX_ENDED_JOBS}` : '';
+            const count = jobs.length === 1 ? '1 stampa finita' : `${jobs.length} stampe finite`;
+            showNoticeHtml('ended', `${count} dall&#39;ultima sincronizzazione: ${names.join(', ')}${others}.`, 'summary');
+        }
+
+        // Draws a part of the page again. The focus goes back where it was, on the new version of the element that had it
+        function redraw(id, html) {
+            const container = byId(id);
+            const old = container.contains(document.activeElement) ? document.activeElement : null;
+            container.innerHTML = html;
+            if (!old) return;
+
+            const isSame = element => element.id === old.id && ['job', 'pick', 'key'].every(name => element.dataset[name] === old.dataset[name]);
+            [...container.querySelectorAll('[id], [data-job], [data-pick]')].find(isSame)?.focus({ preventScroll: true });
         }
 
         // ---------- ACTIONS ----------
@@ -2895,7 +3098,7 @@
             else sendToHost('export_csv', { jobIds: shownJobs.map(j => j.job_id) });
         }
 
-        // The same file as ExportJobsToCsv in MainForm.cs
+        // The same file as ExportJobsToCsv in MainForm.cs, but without the personal notes: a report is made to be shared
         function downloadCsv() {
             const columns = {
                 ID: j => `#${j.job_id}`, // With the "#" a spreadsheet does not read 0000E1 as a number
@@ -2931,8 +3134,9 @@
             const decimalSeparator = (0.5).toLocaleString().charAt(1);
             const separator = decimalSeparator === ',' ? ';' : ',';
             const formatField = value => {
-                const text = String(value).replace(/^(\d+)\.(\d+%?)$/, `$1${decimalSeparator}$2`);
-                const needsQuotes = text.includes(separator) || /["\r\n]/.test(text);
+                let text = String(value).replace(/^(\d+)\.(\d+%?)$/, `$1${decimalSeparator}$2`);
+                if (/^[=+\-@]/.test(text)) text = `\t${text}`; // It would be run as a formula. The tab is not shown
+                const needsQuotes = text.includes(separator) || /["\t\r\n]/.test(text);
                 return needsQuotes ? `"${text.replaceAll('"', '""')}"` : text;
             };
             const rows = shownJobs.map(j => Object.values(columns).map(valueOf => valueOf(j)));
@@ -2976,7 +3180,6 @@
         function toggleAnalysis() {
             if (analysis) endAnalysis(); // The file being read will still count
             else startAnalysis();
-            byId('btnAnalysis')?.focus(); // It was drawn again
         }
 
         // The shown jobs without a breakdown, one at a time: the printer has to send their whole files
@@ -3043,6 +3246,48 @@
             if (!byId('analysisText')) return;
             byId('analysisText').textContent = analysisText();
             byId('breakdownContent').innerHTML = breakdownContent(shownJobs.filter(hasEnded));
+        }
+
+        // ---------- PERSONAL NOTES ----------
+
+        const noteOf = j => unsavedNotes.get(j.job_id) ?? notes.get(j.job_id) ?? '';
+        let noteTimer = 0;
+
+        // The note is saved while the user writes it
+        function onNoteInput() {
+            const text = byId('noteInput').value;
+            unsavedNotes.set(selectedJobId, text.trim() ? text : '');
+            byId('noteState').textContent = '';
+            clearTimeout(noteTimer);
+            noteTimer = setTimeout(saveNotes, 400);
+        }
+
+        // Also tries again with the ones that could not be saved
+        function saveNotes() {
+            clearTimeout(noteTimer);
+            for (const [jobId, text] of unsavedNotes) sendToHost('save_note', { jobId, text });
+        }
+
+        // To be called with the answer of the console. The user may have gone on writing, or opened another job
+        function confirmNote({ jobId, text, error }) {
+            const job = findJob(jobId);
+            const state = jobId === selectedJobId ? byId('noteState') : null;
+            if (error) {
+                showNotice('note', `Nota di «${job?.project_name ?? `#${jobId}`}» non salvata: ${error}`, 'error');
+                if (state) state.textContent = 'Non salvata';
+                if (!job) unsavedNotes.delete(jobId);
+                return;
+            }
+
+            showNotice('note'); // Removes the reason of an earlier failure
+            notes.set(jobId, text);
+            if (unsavedNotes.get(jobId) === text) unsavedNotes.delete(jobId);
+            if (state && !unsavedNotes.has(jobId)) state.textContent = 'Salvata';
+            if (!job) return;
+
+            searchTexts.set(jobId, searchTextOf(job));
+            filterJobs();
+            refreshInspector();
         }
 
         // ---------- SETTINGS ----------
@@ -3132,6 +3377,9 @@
             openOverlayId = id;
             focusBeforeOverlay = document.activeElement;
             document.querySelector('.console-root').inert = true;
+            const root = document.documentElement;
+            root.classList.toggle('has-scrollbar', window.innerWidth > root.clientWidth);
+            root.classList.add('overlay-open');
 
             const overlay = byId(id);
             overlay.hidden = false;
@@ -3140,12 +3388,15 @@
 
         function closeOverlay() {
             if (!openOverlayId) return;
+            const isInspector = openOverlayId === 'inspectorDrawer';
             if (openOverlayId === 'cameraModal') setFrameUrl('cameraModalFrame', 'about:blank');
 
             byId(openOverlayId).hidden = true;
             openOverlayId = null;
+            document.documentElement.classList.remove('overlay-open');
             document.querySelector('.console-root').inert = false;
-            focusBeforeOverlay?.focus({ preventScroll: true });
+            if (isInspector) returnFromInspector();
+            else focusBeforeOverlay.focus({ preventScroll: true });
         }
 
         const CAMERA_RETRY_MS = 30000;
@@ -3232,8 +3483,12 @@
             return hasValue(j.support_label) ? 'Nessuno' : 'N/D';
         }
 
-        const tag = (label, html, css = '') => `<span class="tag-pill ${css}"><strong>${label}:</strong> ${html}</span>`;
+        const tag = (label, html, css = '', title = '') =>
+            `<span class="tag-pill ${css}" ${title ? `title="${title}"` : ''}><strong>${label}:</strong> ${html}</span>`;
         const statusBadge = (css, label) => `<span class="status-badge ${css}">${escapeHtml(label)}</span>`;
+
+        const noteLine = j => noteOf(j) ? `<div class="job-note" title="${escapeHtml(noteOf(j))}">📝 ${escapeHtml(noteOf(j))}</div>` : '';
+        const noteMark = j => noteOf(j) ? `<span title="${escapeHtml(noteOf(j))}">📝</span>` : '';
 
         const thumbnailHtml = (j, css = '') => j.thumbnail
             ? `<img class="${css}" src="${j.thumbnail}" alt="Anteprima">`
@@ -3459,7 +3714,8 @@
                 j.project_name, j.filename, j.print_profile, j.infill_pattern, j.status_label,
                 j.filament_name, j.filament_type,
                 `#${j.job_id}`, j.start_time, formatItalianDate(j.timestamp, j.start_time),
-                withUnit(j.nozzle_diameter, 'mm'), withUnit(j.nozzle_diameter, ' mm')
+                withUnit(j.nozzle_diameter, 'mm'), withUnit(j.nozzle_diameter, ' mm'),
+                noteOf(j)
             ].join(' '));
         }
 
@@ -3554,13 +3810,14 @@
 
         function filterJobs() {
             const filters = activeFilters();
+            const liveJob = getLiveJob();
+            const order = SORT_ORDERS[byId('sortSelect').value];
             shownJobs = allJobs
                 .filter(j => filters.every(({ test }) => test(j)))
-                .sort(SORT_ORDERS[byId('sortSelect').value]);
+                .sort((a, b) => (b === liveJob) - (a === liveJob) || order(a, b)); // The print in progress is always the first
             updateResultsBar(filters);
 
-            // The print in progress is always the first. Nothing but its name is known until the history has it
-            const liveJob = getLiveJob();
+            // Nothing but the name of the print in progress is known until the history has it
             const isLiveShown = liveJob ? shownJobs.includes(liveJob) : filters.length === 0;
             const livePrint = isLiveShown ? getLivePrint() : null;
 
@@ -3682,6 +3939,7 @@
                         <div class="feed-title title-with-side" title="${name}">${shown.pulse}<span class="title-text">${name}</span></div>
                         <div class="feed-file" title="${escapeHtml(j.filename)}">${escapeHtml(profile)}</div>
                         <div class="feed-tags">${tags}</div>
+                        ${noteLine(j)}
                     </div>
 
                     <div class="feed-col-specs">${specs.join('')}</div>
@@ -3706,7 +3964,7 @@
                 const divider = '<div class="feed-history-divider"><span>Storico Lavori Precedenti</span></div>';
                 rows.unshift(feedRow(livePrint, true), jobs.length > 0 ? divider : '');
             }
-            byId('feedContainer').innerHTML = rows.join('') || `<div class="empty-view">${emptyMessage()}</div>`;
+            redraw('feedContainer', rows.join('') || `<div class="empty-view">${emptyMessage()}</div>`);
         }
 
         function galleryCard(j, isLive = false) {
@@ -3726,6 +3984,7 @@
                             ${fileTags(j)}
                             ${isLive ? tag('Avanzamento', liveSpan('progress')) : ''}
                             ${bd?.has_breakdown ? `<span class="tag-pill" title="Quota di filamento finita nell&#39;oggetto">📦 ${bd.model_pct}%</span>` : ''}
+                            ${noteMark(j)}
                         </div>
                         <div class="gallery-date">${shown.date}</div>
                     </div>
@@ -3735,7 +3994,7 @@
         function renderGallery(jobs, livePrint) {
             const cards = jobs.map(j => galleryCard(j));
             if (livePrint) cards.unshift(galleryCard(livePrint, true));
-            byId('galleryContainer').innerHTML = cards.join('') || `<div class="empty-view">${emptyMessage()}</div>`;
+            redraw('galleryContainer', cards.join('') || `<div class="empty-view">${emptyMessage()}</div>`);
         }
 
         function tableRow(j, isLive = false) {
@@ -3749,7 +4008,7 @@
             return `
                 <tr class="${isLive ? 'live-table-row' : ''}" ${jobAttributes(j)}>
                     <td><div class="table-thumb">${thumbnailHtml(j)}</div></td>
-                    <td class="cell-title">${isLive ? '● ' : ''}${escapeHtml(j.project_name)}</td>
+                    <td class="cell-title">${isLive ? '● ' : ''}${escapeHtml(j.project_name)} ${noteMark(j)}</td>
                     <td>${shown.badge}</td>
                     <td class="cell-date">${isLive ? `In macchina &bull; ${liveSpan('progress')}` : shown.date}</td>
                     <td class="cell-mono">${withUnit(j.nozzle_diameter, ' mm')}</td>
@@ -3768,7 +4027,7 @@
         function renderTable(jobs, livePrint) {
             const rows = jobs.map(j => tableRow(j));
             if (livePrint) rows.unshift(tableRow(livePrint, true));
-            byId('tableBody').innerHTML = rows.join('') || `<tr><td colspan="14" class="empty-view">${emptyMessage()}</td></tr>`;
+            redraw('tableBody', rows.join('') || `<tr><td colspan="14" class="empty-view">${emptyMessage()}</td></tr>`);
         }
 
         // ---------- STATISTICS ----------
@@ -3813,7 +4072,7 @@
         function renderStats(jobs, livePrint) {
             const ended = jobs.filter(hasEnded);
             const metric = METRICS[byId('metricSelect').value];
-            byId('statsContainer').innerHTML = ended.length === 0
+            redraw('statsContainer', ended.length === 0
                 ? `<div class="empty-view">${livePrint ? 'LA STAMPA IN CORSO SI CONTA QUANDO FINISCE' : emptyMessage()}</div>`
                 : [
                     trendPanel(ended, metric),
@@ -3821,7 +4080,7 @@
                     breakdownPanel(ended),
                     rankingPanel('filament', ended, metric),
                     rankingPanel('project', ended, metric)
-                ].join('');
+                ].join(''));
         }
 
         const startOfMonth = day => `${day.slice(0, 7)}-01`;
@@ -4110,7 +4369,6 @@
         function toggleRanking(kind) {
             if (!expandedRankings.delete(kind)) expandedRankings.add(kind);
             filterJobs();
-            byId(`${kind}Toggle`).focus();
         }
 
         // From a row of a ranking to its jobs
@@ -4118,15 +4376,34 @@
             pickedRows[kind] = key;
             setViewMode('list');
             window.scrollTo(0, 0);
+            byId('resultsFilters').querySelector('button').focus({ preventScroll: true }); // The pressed row is gone
         }
 
         // ---------- INSPECTOR DRAWER ----------
 
         function openInspector(jobId) {
+            if (!findJob(jobId)) return;
             selectedJobId = jobId;
-            if (!renderInspector()) return;
-            showOverlay('inspectorDrawer');
+            byId('noteState').textContent = '';
+            if (openOverlayId !== 'inspectorDrawer') showOverlay('inspectorDrawer');
+            renderInspector();
             document.querySelector('.drawer-panel').scrollTop = 0; // It would stay where the previous job left it
+        }
+
+        // The jobs before and after the one on screen, in the order of the page behind
+        function openNeighbour(step) {
+            const position = shownJobs.findIndex(j => j.job_id === selectedJobId);
+            openInspector(shownJobs[position + step].job_id);
+        }
+
+        // The page behind may have been drawn again, and the drawer may have gone on to another job
+        function returnFromInspector() {
+            const isSameJob = focusBeforeOverlay.dataset.job === selectedJobId;
+            const rows = document.querySelectorAll(`.console-root [data-job="${CSS.escape(selectedJobId)}"]`);
+            const candidates = isSameJob ? [focusBeforeOverlay, ...rows] : [...rows, focusBeforeOverlay];
+            const target = candidates.find(element => element.getClientRects().length > 0); // The hidden views have rows too
+            target?.focus({ preventScroll: true });
+            if (!isSameJob) target?.scrollIntoView({ block: 'nearest' });
         }
 
         // To be called when the jobs change: the one on screen may be gone
@@ -4140,6 +4417,12 @@
 
             const isLive = job === getLiveJob();
             const j = isLive ? getLivePrint() : job;
+            const otherPrints = otherPrintsOf(job);
+
+            const position = shownJobs.indexOf(job);
+            byId('jobPosition').textContent = position >= 0 ? `${position + 1} di ${shownJobs.length}` : '';
+            byId('btnPreviousJob').disabled = position <= 0;
+            byId('btnNextJob').disabled = position < 0 || position === shownJobs.length - 1;
 
             byId('modalTitle').textContent = j.project_name;
             byId('modalFilename').textContent = `${j.filename} \u2022 Job #${j.job_id}`;
@@ -4147,15 +4430,28 @@
             const hasFile = Boolean(j.filename) && fileExists(j);
             byId('btnDrawerReprint').disabled = !hasFile;
             byId('btnDrawerDownload').disabled = !hasFile;
-            byId('modalDetails').innerHTML = [
+            byId('otherPrintsLink').hidden = otherPrints.length === 0;
+            byId('otherPrintsLink').textContent = otherPrints.length === 1
+                ? 'Un\'altra stampa di questo progetto \u2193'
+                : `Altre ${otherPrints.length} stampe di questo progetto \u2193`;
+            // Writing the same text again would move the caret
+            if (byId('noteInput').value !== noteOf(job)) byId('noteInput').value = noteOf(job);
+            redraw('modalDetails', [
                 slicerSection(j),
                 filamentSection(j, isLive),
                 breakdownSection(j, isLive),
                 geometrySection(j),
                 motionSection(j),
-                usageSection(j, isLive)
-            ].join('');
+                usageSection(j, isLive),
+                otherPrintsSection(job, otherPrints)
+            ].join(''));
             updateLiveValues();
+
+            // The element that had the focus may be gone, or disabled
+            const { activeElement } = document;
+            if (activeElement === document.body || activeElement.disabled) {
+                document.querySelector('.drawer-panel').focus({ preventScroll: true });
+            }
             return true;
         }
 
@@ -4214,6 +4510,93 @@
                 j.resumes ? specRow('Riprende il Lavoro', `${jobLink(j.resumes)} (tempo e filamento compresi)`) : '',
                 j.resumed_by ? specRow('Ripresa nel Lavoro', `${jobLink(j.resumed_by)} (che ne conta tempo e filamento)`) : ''
             ]);
+        }
+
+        const MAX_OTHER_PRINTS = 6;
+
+        // The slicer settings that can tell a print from another one of the same project
+        const COMPARED_SETTINGS = {
+            'Profilo': j => textOf(j.print_profile),
+            'Filamento': j => [...new Set(j.filaments.map(filamentKey))].sort()
+                .map(key => `<span class="other-print-filament">${RANKINGS.filament.nameOf(key)}</span>`).join(' ') || 'N/D',
+            'Ugello': j => withUnit(j.nozzle_diameter, ' mm'),
+            'Layer': j => withUnit(j.layer_height, ' mm'),
+            'Pareti': j => textOf(j.wall_loops),
+            'Infill': infillText,
+            'Supporti': supportsText,
+            'Stiratura': j => labelOf(IRONING_TYPES, j.ironing_type),
+            'Brim': brimText,
+            'Cucitura': j => labelOf(SEAM_POSITIONS, j.seam_position),
+            'Piano': j => textOf(j.bed_type),
+            'Temp. ugello': j => withUnit(j.nozzle_temp, '°'),
+            'Temp. piatto': j => withUnit(j.bed_temp, '°'),
+            'Parete esterna': j => withUnit(j.outer_wall_speed, ' mm/s'),
+            'Parete interna': j => withUnit(j.inner_wall_speed, ' mm/s'),
+            'Velocità infill': j => withUnit(j.infill_speed, ' mm/s'),
+            'Rapidi': j => withUnit(j.travel_speed, ' mm/s'),
+            'Ventola': j => withUnit(j.fan_speed, '%')
+        };
+
+        // What they lead to. With the same settings, another scale or more copies of the model show up here
+        const COMPARED_RESULTS = {
+            'Altezza Z': j => withUnit(j.max_z, ' mm'),
+            'Stima': j => textOf(j.time_est_str),
+            'Peso previsto': j => j.planned_g > 0 ? weightText(j.planned_g) : 'N/D'
+        };
+
+        const otherPrintsOf = job =>
+            allJobs.filter(j => j.filename && j.project_name === job.project_name && j.job_id !== job.job_id);
+
+        // A tag for every value of the other print that is not the one of the print on screen
+        function differenceTags(comparisons, job, other) {
+            return Object.entries(comparisons).flatMap(([label, textFor]) => {
+                const [here, there] = [textFor(job), textFor(other)];
+                if (here === there || here === 'N/D' || there === 'N/D') return [];
+                return tag(label, there, '', `In questa stampa: ${here.replace(/<[^>]*>/g, '')}`);
+            });
+        }
+
+        function comparisonHtml(job, other) {
+            const plainTag = text => `<span class="tag-pill">${text}</span>`;
+            if (!hasValue(job.layer_height) || !hasValue(other.layer_height)) return plainTag('Impostazioni non disponibili');
+
+            const settings = differenceTags(COMPARED_SETTINGS, job, other);
+            const results = differenceTags(COMPARED_RESULTS, job, other);
+            const isSameFile = other.filename === job.filename && results.length === 0;
+            if (settings.length === 0) settings.push(plainTag(isSameFile ? 'Stesso file' : 'Stesse impostazioni'));
+            return [...settings, ...results].join('');
+        }
+
+        // The other attempts at the same project, with what was changed
+        function otherPrintsSection(job, otherPrints) {
+            if (otherPrints.length === 0) return '';
+
+            const rows = otherPrints.slice(0, MAX_OTHER_PRINTS).map(other => {
+                const shown = displayOf(other, other === getLiveJob());
+                const usage = usageKnown(other) || !hasEnded(other)
+                    ? `${shown.duration} &bull; ${shown.grams} &bull; ${shown.cost}`
+                    : 'Consumo n.d.';
+                return `
+                    <div class="other-print" ${jobAttributes(other)}>
+                        <div class="other-print-head">${shown.badge}<span>${shown.date}</span><span class="other-print-usage">${usage}</span></div>
+                        <div class="feed-tags">${comparisonHtml(job, other)}</div>
+                        ${noteLine(other)}
+                    </div>`;
+            });
+            const prints = [job, ...otherPrints];
+            return `
+                <div class="spec-block-title" id="otherPrints">Altre stampe di questo progetto (${otherPrints.length})</div>
+                <div class="stats-note">In tutto ${jobsText(prints.length)}: ${usageText(totalsOf(prints))}. Di ogni stampa si vede ciò che cambia rispetto a questa.</div>
+                ${rows.join('')}
+                <button class="btn other-prints-button" id="btnShowProject" onclick="showProject()">Mostra nell&#39;elenco (${jobsText(prints.length)})</button>`;
+        }
+
+        // Every print of the project on screen: the other filters could hide some of them
+        function showProject() {
+            const { project_name: project } = findJob(selectedJobId);
+            closeOverlay();
+            activeFilters().forEach(({ remove }) => remove());
+            pickRow('project', project);
         }
 
         // The colors and the materials of the print, slot by slot
@@ -4310,7 +4693,7 @@
                 <div class="analysis-box">
                     <div style="margin-bottom:8px;">Vuoi calcolare la suddivisione esatta tra filamento dell'oggetto e filamento consumato in supporti, torre di spurgo e brim?</div>
                     ${error ? `<div style="color:#F59E0B; margin-bottom:8px;">${escapeHtml(error)}</div>` : ''}
-                    <button class="btn btn-green" onclick="requestBreakdown(selectedJobId)" ${isPending ? 'disabled' : ''}>${buttonContent}</button>
+                    <button class="btn btn-green" id="btnDrawerAnalysis" onclick="requestBreakdown(selectedJobId)" ${isPending ? 'disabled' : ''}>${buttonContent}</button>
                 </div>`;
         }
 
@@ -4332,11 +4715,17 @@
             if (item) activate(item);
         });
 
+        const NEIGHBOUR_BUTTONS = { ArrowLeft: 'btnPreviousJob', ArrowRight: 'btnNextJob' };
+
         document.addEventListener('keydown', event => {
             if (event.key === 'Escape') {
                 closeOverlay();
             } else if (event.key === 'Enter' && event.target.matches('[data-job], [data-pick]')) {
                 activate(event.target);
+            } else if (NEIGHBOUR_BUTTONS[event.key] && openOverlayId === 'inspectorDrawer' &&
+                !(event.ctrlKey || event.altKey || event.shiftKey || event.metaKey) && !event.target.matches('input, textarea, select')) {
+                event.preventDefault();
+                byId(NEIGHBOUR_BUTTONS[event.key]).click(); // Nothing happens when it is disabled
             } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && !openOverlayId) {
                 event.preventDefault();
                 byId('searchInput').focus();

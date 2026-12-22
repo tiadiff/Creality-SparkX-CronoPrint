@@ -439,7 +439,11 @@ def build_breakdown(percentages, used_g):
 
 def fetch_moonraker(base_url, endpoint):
     with urllib.request.urlopen(f"{base_url}/{endpoint}", timeout=READ_TIMEOUT) as response:
-        return json.loads(response.read())["result"]
+        answer = response.read()
+    try:
+        return json.loads(answer)["result"]
+    except (ValueError, LookupError, TypeError):
+        raise RuntimeError(f"a {base_url} non risponde Moonraker.") from None
 
 
 def fetch_history_jobs(base_url, limit=0):
@@ -467,7 +471,7 @@ def find_running_job_id(base_url, jobs):
         return None
     try:
         print_stats = fetch_moonraker(base_url, "printer/objects/query?print_stats")["status"]["print_stats"]
-    except (OSError, HTTPException):
+    except (OSError, HTTPException, RuntimeError, LookupError):
         return latest["job_id"]
     if print_stats.get("state") not in ("printing", "paused"):
         return None

@@ -24,4 +24,22 @@
     </None>
   </ItemGroup>
 
+  <!-- WebView2 also brings its control for WPF: the console does not use it, and it causes a warning at every build -->
+  <Target Name="RemoveWpfControl" BeforeTargets="ResolveAssemblyReferences">
+    <ItemGroup>
+      <Reference Remove="@(Reference)" Condition="'%(Filename)' == 'Microsoft.Web.WebView2.Wpf'" />
+    </ItemGroup>
+  </Target>
+
+  <!-- The ZIP of a release: dotnet build SparkXPrintConsole -c Release -t:ReleaseZip
+       The output folder is where the console also keeps its settings and the history, so it is not the one to zip -->
+  <Target Name="ReleaseZip">
+    <PropertyGroup>
+      <ReleaseFolder>$(MSBuildProjectDirectory)\obj\ReleaseZip\</ReleaseFolder>
+    </PropertyGroup>
+    <RemoveDir Directories="$(ReleaseFolder)" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Publish" Properties="Configuration=Release;PublishDir=$(ReleaseFolder)" />
+    <ZipDirectory SourceDirectory="$(ReleaseFolder)" DestinationFile="$(MSBuildProjectDirectory)\..\v$(Version).zip" Overwrite="true" />
+  </Target>
+
 </Project>

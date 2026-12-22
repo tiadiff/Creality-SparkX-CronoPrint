@@ -37,9 +37,6 @@ namespace SparkXPrintConsole
         private static readonly ConcurrentDictionary<string, PrintJob> ActiveFiles = new();
         private static readonly ConcurrentDictionary<string, bool> ActiveFileRequests = new();
 
-        // Arcs (G2/G3) extrude too, and a retraction is a negative E that the next recovery gives back
-        private static readonly Regex ExtrusionRegex = new(@"^G[0-3]\s[^;]*?\bE(-?\d*\.?\d+)", RegexOptions.Compiled | RegexOptions.IgnoreCase);
-
         public static async Task<LivePrinterStatus> GetLiveStatusAsync(string ip, int port, double costPerKg)
         {
             try
@@ -762,6 +759,51 @@ namespace SparkXPrintConsole
             return BuildBreakdown(percentages, job.FilamentG, costPerKg);
         }
 
+        /// <summary>
+        /// Follows the extruder through a G-Code: the E of a move is the length to extrude for some slicers, the position
+        /// to reach for others.
+        /// </summary>
+        private sealed class ExtruderTracker
+        {
+            // Arcs (G2/G3) extrude too
+            private static readonly Regex CommandRegex = new(
+                @"^(M8[23]|G9[0-2]|G[0-3])(?![\d.])(?:[^;]*?\bE(-?\d*\.?\d+))?", RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
+            private bool _hasRelativeExtruder = true;
+            private bool _hasRelativeAxes = false;
+            private double _position = 0.0;
+
+            /// <summary>
+            /// Millimetres of filament extruded by a line. Those of a retraction are negative: the next recovery gives them back.
+            /// </summary>
+            public double Read(string line)
+            {
+                var command = CommandRegex.Match(line);
+                if (!command.Success) return 0.0;
+
+                switch (command.Groups[1].Value.ToUpperInvariant())
+                {
+                    case "M82": _hasRelativeExtruder = false; return 0.0;
+                    case "M83": _hasRelativeExtruder = true; return 0.0;
+                    case "G90": _hasRelativeAxes = false; return 0.0;
+                    case "G91": _hasRelativeAxes = true; return 0.0;
+                }
+
+                if (!double.TryParse(command.Groups[2].Value, CultureInfo.InvariantCulture, out var value)) return 0.0;
+
+                if (command.Groups[1].Value.EndsWith("92"))
+                {
+                    _position = value;
+                    return 0.0;
+                }
+
+                // The printer moves the extruder like the axes after a G91, whatever M82 or M83 said
+                var length = _hasRelativeExtruder || _hasRelativeAxes ? value : value - _position;
+                _position += length;
+                return length;
+            }
+        }
+
         private static async Task<FeatureBreakdownPercentCache?> AnalyzeExtrusionAsync(string ip, int port, PrintJob job)
         {
             using var limit = new CancellationTokenSource(WholeFileTimeout);
@@ -777,6 +819,7 @@ namespace SparkXPrintConsole
             using var stream = await resp.Content.ReadAsStreamAsync(limit.Token);
             using var reader = new StreamReader(stream, Encoding.UTF8, false, 65536);
 
+            var extruder = new ExtruderTracker();
             string currentFeature = "model";
             double mmModel = 0.0;
             double mmTower = 0.0;
@@ -791,7 +834,8 @@ namespace SparkXPrintConsole
 
                 if (trimmed.StartsWith(";TYPE:", StringComparison.OrdinalIgnoreCase))
                 {
-                    var feature = trimmed.Substring(6).Trim().ToLowerInvariant();
+                    // PRIME-TOWER for Cura, Prime tower for the others
+                    var feature = trimmed.Substring(6).Trim().ToLowerInvariant().Replace('-', ' ');
                     if (feature.Contains("prime tower") || feature.Contains("wipe tower"))
                         currentFeature = "tower";
                     else if (feature.Contains("support"))
@@ -813,17 +857,15 @@ namespace SparkXPrintConsole
                     continue;
                 }
 
-                var move = ExtrusionRegex.Match(trimmed);
-                if (move.Success &&
-                    double.TryParse(move.Groups[1].Value, CultureInfo.InvariantCulture, out var eVal) &&
-                    Math.Abs(eVal) < 200.0)
+                var length = extruder.Read(trimmed);
+                if (Math.Abs(length) < 200.0)
                 {
                     switch (currentFeature)
                     {
-                        case "tower": mmTower += eVal; break;
-                        case "support": mmSupport += eVal; break;
-                        case "brim": mmBrim += eVal; break;
-                        default: mmModel += eVal; break;
+                        case "tower": mmTower += length; break;
+                        case "support": mmSupport += length; break;
+                        case "brim": mmBrim += length; break;
+                        default: mmModel += length; break;
                     }
                 }
             }

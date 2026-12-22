@@ -160,6 +160,7 @@ namespace SparkXPrintConsole
             {
                 type = "init",
                 jobs = _currentJobs,
+                notes = ReadNotes(),
                 costPerKg = _settings.CostPerKg,
                 printerIp = _settings.PrinterIp,
                 printerPort = _settings.PrinterPort,
@@ -277,6 +278,25 @@ namespace SparkXPrintConsole
             _runningJob = _currentJobs.FirstOrDefault(job => job.Status == "in_progress") ?? _runningJob;
         }
 
+        /// <summary>IDs of the prints that ended since the last sync, for example while the console was closed.</summary>
+        private List<string> FindEndedJobs(List<PrintJob> knownJobs, List<PrintJob> jobs)
+        {
+            var knownById = knownJobs.ToLookup(job => job.JobId);
+            PrintJob? FindKnown(PrintJob job) => knownById[job.JobId]
+                .FirstOrDefault(known => known.IsSameRecord(job.JobId, job.Filename, job.Timestamp));
+
+            // At the first sync, or with another printer, the whole history is new
+            if (!jobs.Any(job => FindKnown(job) != null)) return new();
+
+            var endedJobIds = jobs
+                .Where(job => job.Status != "in_progress" && job.ResumedBy == null)
+                .Where(job => FindKnown(job) is null or { Status: "in_progress" })
+                .Select(job => job.JobId)
+                .ToList();
+            // The end of the print that was running has its own notification
+            return endedJobIds.All(id => id == _runningJob?.JobId) ? new() : endedJobIds;
+        }
+
         /// <summary>The printer writes its history a moment after the change of state.</summary>
         private async Task SyncSoonAsync()
         {
@@ -351,6 +371,7 @@ namespace SparkXPrintConsole
                 var jobs = await Task.Run(() => PrinterService.SyncHistoryAsync(address.ip, address.port, costPerKg, knownJobs));
                 if (address != PrinterAddress) return;
 
+                var endedJobIds = FindEndedJobs(knownJobs, jobs);
                 _currentJobs = jobs;
                 PrinterService.SaveCachedHistory(_currentJobs);
                 NotifyPrintEnd();
@@ -358,6 +379,8 @@ namespace SparkXPrintConsole
                 {
                     type = "history_updated",
                     jobs = _currentJobs,
+                    notes = ReadNotes(),
+                    endedJobIds,
                     notice
                 });
             }
@@ -365,6 +388,37 @@ namespace SparkXPrintConsole
             {
                 PostSyncFailed($"Sincronizzazione non riuscita: {DescribeError(ex)}");
             }
+        }
+
+        /// <summary>Notes by the ID of their job, null when their file cannot be read.</summary>
+        private Dictionary<string, string>? ReadNotes()
+        {
+            try
+            {
+                return JobNotes.Find(_currentJobs);
+            }
+            catch (InvalidDataException ex)
+            {
+                PostNotice($"Note personali non lette: {ex.Message}", "error");
+                return null;
+            }
+        }
+
+        /// <summary>Always answers with "note_saved", because the page keeps the text until it knows that it is safe.</summary>
+        private void SaveNote(string jobId, string text)
+        {
+            string? error = null;
+            try
+            {
+                var job = _currentJobs.FirstOrDefault(j => j.JobId == jobId)
+                    ?? throw new InvalidOperationException("la stampa non è più nello storico.");
+                JobNotes.Save(job, text);
+            }
+            catch (Exception ex)
+            {
+                error = DescribeError(ex);
+            }
+            PostJsonToWeb(new { type = "note_saved", jobId, text, error });
         }
 
         private void PostSyncFailed(string reason)
@@ -497,6 +551,10 @@ namespace SparkXPrintConsole
                     _settings.Save();
                     break;
 
+                case "save_note":
+                    SaveNote(message.GetProperty("jobId").GetString() ?? "", message.GetProperty("text").GetString() ?? "");
+                    break;
+
                 case "get_breakdown":
                     await SendBreakdownAsync(message.GetProperty("jobId").GetString() ?? "");
                     break;
@@ -548,6 +606,7 @@ namespace SparkXPrintConsole
 
         private void ExportJobsToCsv(List<PrintJob> jobs)
         {
+            var notes = JobNotes.Find(jobs);
             using var dialog = new SaveFileDialog
             {
                 FileName = $"registro_stampe_{DateTime.Now:yyyyMMdd_HHmm}.csv",
@@ -567,7 +626,8 @@ namespace SparkXPrintConsole
                 "ID", "Progetto", "NomeFile", "Stato", "DataAvvio", "DataFine", "NozzleMm", "LayerMm",
                 "ProfiloProcesso", "ProfiloStampante", "InfillPct", "TramaInfill", "Pareti", "Supporti", "Stiratura",
                 "DurataSecondi", "DurataFormattata", "StimaSlicer", "FilamentoGrammi", "FilamentoMetri", "CostoEUR",
-                "TipoFilamento", "ProfiloFilamento", "TempNozzle", "TempPiatto", "VelocitaPareteMmS", "VelocitaTravelMmS"
+                "TipoFilamento", "ProfiloFilamento", "TempNozzle", "TempPiatto", "VelocitaPareteMmS", "VelocitaTravelMmS",
+                "Note"
             };
             var rows = jobs.Select(j =>
             {
@@ -584,7 +644,8 @@ namespace SparkXPrintConsole
                     Recorded(j.PrintDuration.ToString("0.##", culture)), Recorded(j.PrintDurationStr), j.TimeEstStr,
                     Recorded(j.FilamentG.ToString("0.##", culture)), Recorded(j.FilamentM.ToString("0.##", culture)),
                     Recorded(cost.ToString("F2", culture)), j.FilamentType, j.FilamentName,
-                    j.NozzleTemp, j.BedTemp, j.OuterWallSpeed, j.TravelSpeed
+                    j.NozzleTemp, j.BedTemp, j.OuterWallSpeed, j.TravelSpeed,
+                    notes.GetValueOrDefault(j.JobId, "")
                 };
             });
 
@@ -593,7 +654,10 @@ namespace SparkXPrintConsole
                 // The settings read from the G-Code always have the point
                 if (Regex.IsMatch(value, @"^\d+\.\d+%?$")) value = value.Replace(".", decimalSeparator);
 
-                var needsQuotes = value.Contains(separator) || value.IndexOfAny(new[] { '"', '\r', '\n' }) >= 0;
+                // A spreadsheet runs what looks like a formula, unless it follows a tab. The tab is not shown
+                if (value.Length > 0 && "=+-@".Contains(value[0])) value = "\t" + value;
+
+                var needsQuotes = value.Contains(separator) || value.IndexOfAny(new[] { '"', '\t', '\r', '\n' }) >= 0;
                 return needsQuotes ? $"\"{value.Replace("\"", "\"\"")}\"" : value;
             }
 

@@ -8,6 +8,10 @@
 - Added the expected end and the time left of the print in progress.
 - Added Windows notices when a print ends, is interrupted or stays paused for more than a minute, and the progress in the window title, on the taskbar and in the notification area (`DesktopStatus.cs`); the notices can be turned off in the settings.
 - Added the automatic sync when a print starts or ends and when the printer is back online.
+- Added personal notes about the prints (`JobNotes.cs`): saved while they are written, shown in the list, found by the search and exported to CSV, but left out of the report. They stay in `%APPDATA%\SparkXPrintConsole`, where every version of the console finds them.
+- Added to the inspector the other prints of the same project, with the settings that differ, and the previous and next job, also with the arrow keys.
+- Added a summary of the prints that ended while the console was closed or the printer was unreachable.
+- Added the `ReleaseZip` target to `SparkXPrintConsole.csproj`, which makes the package of a release without the settings and the history of the PC that builds it.
 - Added the application icon (`app.ico`), and a screenshot of the statistics to `README.md` (`docs/statistics.png`).
 ### Changed
 - Kept the details read from every G-code in `history_cache.json`: a sync reads only the files it does not know, and the jobs whose file was deleted from the printer stay complete.
@@ -18,6 +22,7 @@
 - Showed the messages of the console inside the page instead of in dialog boxes, remembered the last view and fitted the window to the screen.
 - Allowed only one open console: another launch brings it to the front.
 - Disabled reprint and download when the file is no longer on the printer.
+- Compiled the sources at every start of `deletable_Avvia_SparkX_Console.bat`, which opens the last compiled version when it cannot.
 ### Fixed
 - Removed a duplicated block in `SparkXPrintConsole/wwwroot/index.html` whose syntax error kept the whole console page from starting.
 - Read the complete print history page by page instead of the first 100 (console) or 200 (`generate_printer_report.py`) records.
@@ -27,6 +32,7 @@
 - Ignored the negative usage logged by prints stopped before the first extrusion.
 - Took filament name, type and temperatures from the slots really used instead of always the first one.
 - Counted arcs (`G2`/`G3`) and retractions in the feature breakdown and recalculated the entries of `feature_breakdown_cache.json`.
+- Followed absolute extrusion (`M82`, `G92`) in the feature breakdown, and recognized the prime tower of Cura.
 - Matched breakdown results by job ID instead of file name, refused the analysis of a file replaced after the print, and reported failed analyses instead of leaving the button waiting.
 - Included days in slicer time estimates and in file name cleanup (e.g. `1d5h40m57s`).
 - Marked as interrupted the jobs left `in_progress` by a power cut, grouped the other interrupted states under the same tab and used the same status and support labels in console and report.
@@ -34,11 +40,13 @@
 - Loaded, validated and applied all the console settings, including port and polling interval, and kept the live rows and the camera in step with the printer.
 - Gave every request to the printer a time limit of its own: large downloads were cut, and the polls of a slow printer piled up.
 - Wrote settings, caches and downloads to a temporary file first, so that an interruption cannot leave half of them (`SafeFile.cs`).
-- Escaped quotes and separators in the CSV exports.
+- Escaped quotes and separators in the CSV exports, and the texts that a spreadsheet would run as formulas.
 - Opened the inspector from its top instead of where the previous job was left, and gave a paused print its own colors.
 - Tried again every 30 seconds a camera that does not answer, with a message instead of the error page of the browser; the enlarged camera now opens and closes from the keyboard too.
-- Made table, inspector and dialogs usable from the keyboard and in narrow windows.
+- Made table, inspector and dialogs usable from the keyboard and in narrow windows; the focus stays where it is when the page is updated, and the page no longer scrolls behind the inspector.
 - Widened the rate field, which cut off its last digits in console and report.
+- Made `generate_printer_report.py` tell when Moonraker does not answer at the given address instead of stopping with a traceback.
+- Left the WPF control of WebView2, which the console does not use, out of the build: it caused a warning.
 - Escaped the `&` characters, replaced the `•` character that made `cmd` misread the file, removed the fixed IP and fixed the build error check in `deletable_Avvia_SparkX_Console.bat`; corrected its name in `README.md`.
 - Regenerated `printer_history.html` with the corrected data (207 jobs).
 

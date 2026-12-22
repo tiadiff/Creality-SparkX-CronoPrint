@@ -217,6 +217,14 @@ namespace SparkXPrintConsole
         public bool HasDetails => DetailsVersion > 0 || LayerHeight != "N/D";
 
         public PrintJob Copy() => (PrintJob)MemberwiseClone();
+
+        /// <summary>
+        /// The IDs start again when the printer is reset, so the file and the start have to match too. The start is 0
+        /// until the printer knows the time.
+        /// </summary>
+        public bool IsSameRecord(string jobId, string filename, double timestamp) =>
+            JobId == jobId && Filename == filename &&
+            (Timestamp <= 0 || timestamp <= 0 || Math.Abs(Timestamp - timestamp) < 1.0);
     }
 
     public class LivePrinterStatus
