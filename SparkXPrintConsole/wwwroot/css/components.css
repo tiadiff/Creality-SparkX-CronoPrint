@@ -185,7 +185,7 @@
     min-width: 19px;
     padding: 0 5px;
     border-radius: 999px;
-    background: var(--amber);
+    background: light-dark(var(--amber-bright), var(--amber));
     color: light-dark(#ffffff, #1c1200);
     font-size: 12px;
     font-weight: 700;
@@ -256,6 +256,10 @@
 .tab-count {
     color: var(--fg-faint);
     font-weight: 400;
+}
+
+.active .tab-count {
+    color: var(--fg-muted);
 }
 
 /* ---------- Fields ---------- */

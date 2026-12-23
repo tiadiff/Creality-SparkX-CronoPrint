@@ -35,6 +35,8 @@ const spec = (label, html) => `<div><dt>${label}</dt><dd>${html}</dd></div>`;
 
 function jobRow(j) {
     const name = escapeHtml(j.project_name);
+    let usage = `${gramsText(j)} &bull; ${metersText(j)}`;
+    if (!usageKnown(j)) usage = hasEnded(j) ? 'Consumo non registrato' : 'Ancora in stampa'; // In a report
     return `
         <div class="job-row" ${jobAttributes(j)}>
             <div class="thumb">${thumbnailHtml(j)}</div>
@@ -55,7 +57,7 @@ function jobRow(j) {
 
             <div class="job-usage">
                 <div class="job-duration">${durationText(j)} ${deltaHtml(j)}</div>
-                <div>${usageKnown(j) ? `${gramsText(j)} &bull; ${metersText(j)}` : 'Consumo non registrato'}</div>
+                <div>${usage}</div>
                 <div class="cost">${costText(j)}</div>
             </div>
 
