@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<title>SparkX i7 – Console stampe – Guida illustrata</title>
+<!-- The guide of the console, in Italian. To make the PDF again: open it in Edge or Chrome, print, "Save as PDF" with the
+     backgrounds, and save it as docs/Guida_SparkX_Console.pdf. The prints in the pictures are made up: see demo/ -->
+<style>
+@page {
+    size: A4;
+    margin: 17mm 16mm 16mm;
+
+    @bottom-left {
+        content: "SparkX i7 · Console stampe · Guida illustrata";
+        color: #64748b;
+        font: 8.5pt "Segoe UI", sans-serif;
+    }
+
+    @bottom-right {
+        content: counter(page) " / " counter(pages);
+        color: #64748b;
+        font: 8.5pt "Segoe UI", sans-serif;
+    }
+}
+
+@page :first {
+    margin: 0;
+
+    @bottom-left { content: none; }
+    @bottom-right { content: none; }
+}
+
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    color: #1e293b;
+    font: 10.2pt/1.5 "Segoe UI", system-ui, sans-serif;
+}
+
+h2 {
+    display: flex;
+    align-items: baseline;
+    gap: 9px;
+    margin: 0 0 7px;
+    padding-bottom: 5px;
+    border-bottom: 2px solid #059669;
+    color: #0f172a;
+    font-size: 17pt;
+    font-weight: 700;
+    line-height: 1.2;
+    break-after: avoid;
+}
+
+h2 span { color: #059669; }
+
+h3 {
+    margin: 14px 0 3px;
+    color: #0f172a;
+    font-size: 11.5pt;
+    break-after: avoid;
+}
+
+p { margin: 0 0 7px; }
+ul { margin: 0 0 7px; padding-left: 17px; }
+li { margin-bottom: 3px; }
+section { break-before: page; }
+section.flows { margin-top: 20px; break-before: auto; }
+strong { color: #0f172a; }
+
+code, kbd {
+    padding: 0.5px 5px;
+    border: 1px solid #d5dce6;
+    border-radius: 4px;
+    background: #f4f6f9;
+    color: #0f172a;
+    font: 9pt Consolas, monospace;
+}
+
+figure { margin: 9px 0 11px; break-inside: avoid; }
+figure img { display: block; width: 100%; border: 1px solid #d5dce6; border-radius: 7px; }
+figcaption { margin-top: 4px; color: #64748b; font-size: 8.8pt; }
+
+.columns { display: grid; grid-template-columns: 1fr 1fr; gap: 0 9mm; }
+.columns.narrow-left { grid-template-columns: 68mm 1fr; }
+.columns.narrow-right { grid-template-columns: 1fr 78mm; }
+.columns.tall-picture { grid-template-columns: 1fr 92mm; }
+.columns figure { margin-top: 4px; }
+
+.legend { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 8mm; margin: 0; padding: 0; list-style: none; counter-reset: legend; }
+.legend li { position: relative; margin: 0; padding-left: 27px; font-size: 9.7pt; line-height: 1.42; break-inside: avoid; counter-increment: legend; }
+.legend li::before {
+    content: counter(legend);
+    position: absolute;
+    left: 0;
+    top: 1px;
+    width: 19px;
+    height: 19px;
+    border-radius: 50%;
+    background: #0f172a;
+    color: #fff;
+    font: 700 8.6pt/19px "Segoe UI", sans-serif;
+    text-align: center;
+}
+
+.note {
+    margin: 9px 0;
+    padding: 8px 12px;
+    border-left: 3px solid #059669;
+    border-radius: 0 6px 6px 0;
+    background: #ecfdf5;
+    font-size: 9.7pt;
+    break-inside: avoid;
+}
+.note.careful { border-left-color: #d97706; background: #fffbeb; }
+.note p:last-child { margin: 0; }
+
+table { width: 100%; margin: 6px 0 10px; border-collapse: collapse; font-size: 9.6pt; }
+th { padding: 5px 8px; border-bottom: 1.5px solid #94a3b8; color: #0f172a; text-align: left; }
+td { padding: 5px 8px; border-bottom: 1px solid #e2e8f0; vertical-align: top; }
+tr { break-inside: avoid; }
+
+.cover {
+    display: flex;
+    flex-direction: column;
+    height: 297mm;
+    padding: 26mm 20mm 18mm;
+    background: linear-gradient(165deg, #0b1512, #0c1016 45%);
+    color: #cbd5e1;
+    break-before: auto;
+}
+.cover-title { display: flex; align-items: center; gap: 16px; }
+.cover svg { width: 68px; height: 68px; }
+.cover h1 { margin: 0; color: #fff; font-size: 31pt; line-height: 1.1; }
+.cover-title p { margin: 3px 0 0; color: #34d399; font-size: 14pt; }
+.cover-text { max-width: 145mm; margin: 11mm 0 9mm; font-size: 12pt; }
+.cover img { width: 100%; border: 1px solid #2b3543; border-radius: 9px; }
+.cover ol { display: grid; grid-template-columns: 1fr 1fr; gap: 3px 12mm; margin: 9mm 0 0; padding-left: 20px; }
+.cover li { margin: 0; }
+.cover li::marker { color: #34d399; font-weight: 700; }
+.cover a { color: inherit; text-decoration: none; }
+.cover footer { margin-top: auto; padding-top: 8mm; color: #94a3b8; font-size: 9.5pt; }
+</style>
+</head>
+<body>
+
+<div class="cover">
+    <div class="cover-title">
+        <svg viewBox="0 0 32 32" aria-hidden="true">
+            <rect x=".5" y=".5" width="31" height="31" rx="8" fill="#151a22" stroke="#3b4657"/>
+            <rect x="11" y="5" width="10" height="8" rx="1.5" fill="#10b981"/>
+            <path d="M8 12h16v3l-6 5.5V23h-4v-2.5L8 15z" fill="#34d399"/>
+            <rect x="7" y="25" width="18" height="2" rx="1" fill="#e2e8f0"/>
+        </svg>
+        <div>
+            <h1>SparkX i7</h1>
+            <p>Console stampe · Guida illustrata</p>
+        </div>
+    </div>
+    <p class="cover-text">Lo stato della stampante, la telecamera e lo storico di tutte le stampe, con tempi, filamento e costi, in una sola finestra del PC.</p>
+    <img src="console.jpg" alt="La console con una stampa in corso">
+    <ol>
+        <li><a href="#inizio">Per cominciare</a></li>
+        <li><a href="#finestra">La finestra</a></li>
+        <li><a href="#incorso">La stampa in corso</a></li>
+        <li><a href="#cercare">Cercare e ordinare</a></li>
+        <li><a href="#cassetto">Il cassetto di una stampa</a></li>
+        <li><a href="#statistiche">Le statistiche</a></li>
+        <li><a href="#prezzi">Prezzi e bobine</a></li>
+        <li><a href="#manutenzione">La manutenzione</a></li>
+        <li><a href="#impostazioni">Impostazioni e copie</a></li>
+        <li><a href="#esportare">Esportare</a></li>
+        <li><a href="#tasti">Tasti rapidi</a></li>
+        <li><a href="#problemi">Se qualcosa non va</a></li>
+    </ol>
+    <footer>Versione 1.6.0 · Dicembre 2026 · Le stampe nelle immagini sono inventate.<br>Progetto indipendente, non legato a Creality: github.com/tiadiff/Creality-SparkX-CronoPrint</footer>
+</div>
+
+<section id="inizio">
+    <h2><span>1</span>Per cominciare</h2>
+    <p>Serve un PC con Windows 10 o 11 a 64 bit, collegato alla stessa rete della stampante, con il <strong>.NET 8 Desktop Runtime</strong> e <strong>Microsoft Edge WebView2</strong>, che in Windows 11 c'è già.</p>
+    <ul>
+        <li>Scompatta il file <code>.zip</code> dell'ultima versione in una cartella qualsiasi e avvia <code>SparkXPrintConsole.exe</code>.</li>
+        <li>Se la stampante non risponde all'indirizzo che conosce, la console la <strong>cerca da sola</strong> nella rete locale e se ne ricorda. Se non la trova, scrivi l'indirizzo IP nelle impostazioni e premi <strong>Prova la connessione</strong>.</li>
+        <li>La prima volta legge tutto lo storico e i dettagli di ogni file: può volerci un po'. Dalle volte dopo legge solo ciò che è cambiato.</li>
+    </ul>
+    <p>Per aggiornare basta scompattare la versione nuova dove vuoi: storico, note, bobine e impostazioni stanno in un'altra cartella e si ritrovano da soli.</p>
+    <div class="note"><p><strong>La console legge e basta.</strong> L'unico comando che manda alla stampante è <strong>Ristampa</strong>, e prima chiede sempre conferma.</p></div>
+
+    <h3>Provarla senza stampante</h3>
+    <p>Con i sorgenti del progetto, il file <code>Prova_Senza_Stampante.bat</code> apre la console con una stampante simulata: più di un anno di stampe inventate, una in corso e la telecamera. Servono il .NET 8 SDK e Python. I dati della prova stanno a parte, e quelli veri non vengono toccati.</p>
+    <figure><img src="oggetti.jpg" alt="I sedici oggetti della prova" style="border: none"><figcaption>Gli oggetti stampati nella prova, gli stessi delle immagini di questa guida.</figcaption></figure>
+
+    <h3>Che cosa si ricorda</h3>
+    <p>La console conserva ogni stampa con i dettagli del suo file: miniatura, profilo, ugello, layer, riempimento, supporti, temperature e filamenti. Restano consultabili anche se cancelli il G-code dalla stampante, o se lei svuota il suo storico.</p>
+</section>
+
+<section id="finestra">
+    <h2><span>2</span>La finestra</h2>
+    <figure><img src="finestra.jpg" alt="La finestra della console, con le parti numerate"></figure>
+    <ol class="legend">
+        <li><strong>Stato della stampante.</strong> Pronta, in stampa con la percentuale, in pausa, non raggiungibile.</li>
+        <li><strong>Aggiorna.</strong> Rilegge lo storico. Succede già da solo quando una stampa comincia o finisce.</li>
+        <li><strong>Bobine.</strong> Quanto filamento resta. Il numero dice quante stanno per finire.</li>
+        <li><strong>Manutenzione.</strong> Che cosa fare ogni tot ore. Il numero dice quante cose sono da fare.</li>
+        <li><strong>CSV e PDF.</strong> Esportano le stampe mostrate, nello stesso ordine.</li>
+        <li><strong>Tema, impostazioni e guida.</strong> Il primo pulsante passa dallo scuro al chiaro e viceversa.</li>
+        <li><strong>Stampa in corso.</strong> Un clic sul nome apre i suoi dettagli.</li>
+        <li><strong>Telecamera.</strong> Un clic la ingrandisce.</li>
+        <li><strong>Ricerca e filtri.</strong> Valgono per tutte le viste, per i totali e per ciò che esporti.</li>
+        <li><strong>Viste.</strong> Elenco, galleria, tabella e statistiche. Alla riapertura trovi l'ultima usata.</li>
+        <li><strong>Riepilogo.</strong> I totali delle stampe mostrate. Un clic su <em>Spesa</em> apre i prezzi.</li>
+        <li><strong>Stampe.</strong> Un clic su una riga apre il suo cassetto.</li>
+    </ol>
+</section>
+
+<section id="incorso">
+    <h2><span>3</span>La stampa in corso</h2>
+    <p>Il riquadro in alto compare quando la stampante lavora, e si aggiorna ogni pochi secondi.</p>
+    <ul>
+        <li><strong>Fine prevista.</strong> Parte dalla stima dello slicer e la corregge con il passo vero della stampa: più va avanti, più è precisa.</li>
+        <li><strong>Filamento.</strong> Quello già estruso, con il costo.</li>
+        <li><strong>Avviso della bobina.</strong> Una riga gialla dice se sulla bobina in uso potrebbe non restare abbastanza filamento per finire.</li>
+        <li><strong>Telecamera.</strong> Se non risponde, la console riprova ogni 30 secondi.</li>
+    </ul>
+    <h3>Anche con la finestra chiusa a icona</h3>
+    <p>L'avanzamento è scritto nel titolo della finestra e disegnato sulla barra delle applicazioni. Nell'area di notifica, accanto all'orologio, c'è un'icona con un menu per aprire o chiudere la console.</p>
+    <p>Un <strong>avviso di Windows</strong> dice quando una stampa finisce, si interrompe, resta in pausa per più di un minuto o rischia di restare senza filamento. Gli avvisi si spengono nelle impostazioni.</p>
+    <div class="note"><p>Se una stampa finisce mentre la console è chiusa o il PC dorme, alla riapertura un messaggio elenca le stampe finite nel frattempo, con il loro esito.</p></div>
+</section>
+
+<section id="cercare" class="flows">
+    <h2><span>4</span>Cercare e ordinare</h2>
+    <p>La ricerca (<kbd>Ctrl</kbd> <kbd>F</kbd>) guarda nome del progetto, file, profilo, data, stato, note e filamento. Bastano alcune parole, in qualunque ordine e senza badare a maiuscole e accenti:</p>
+    <table>
+        <tr><th>Scrivi</th><th>Trovi</th></tr>
+        <tr><td><code>petg blu</code></td><td>Le stampe con quel materiale e quel colore</td></tr>
+        <tr><td><code>venerdi novembre</code></td><td>Le stampe dei venerdì di novembre</td></tr>
+        <tr><td><code>vaso annullata</code></td><td>I vasi interrotti</td></tr>
+        <tr><td><code>archivio</code></td><td>Le stampe che la stampante ha dimenticato, e che solo la console ricorda</td></tr>
+    </table>
+    <p>Accanto si scelgono periodo, ugello, supporti e ordine. Quando l'ordine è per data ogni mese ha il suo titolo con i totali. Nella tabella si ordina anche con un clic sul nome di una colonna, e con un altro clic si inverte.</p>
+    <figure><img src="tabella.jpg" alt="La vista a tabella"><figcaption>La tabella: tutto in una riga, per confrontare molte stampe.</figcaption></figure>
+    <figure><img src="galleria.jpg" alt="La vista a galleria"><figcaption>La galleria: per ritrovare un oggetto dalla sua forma.</figcaption></figure>
+</section>
+
+<section id="cassetto">
+    <h2><span>5</span>Il cassetto di una stampa</h2>
+    <div class="columns tall-picture">
+        <div>
+            <p>Un clic su una stampa, in qualunque vista, apre il cassetto con tutto ciò che se ne sa. Le frecce in alto, o i tasti <kbd>←</kbd> e <kbd>→</kbd>, passano a quella prima o dopo; <kbd>Esc</kbd> lo chiude.</p>
+            <h3>Ristampa</h3>
+            <p>Fa ripartire lo stesso file, se è ancora sulla stampante. La domanda di conferma dice quanto durerà e a che ora finirà, quanto filamento serve e quanto costa, che cosa va in ogni slot, e se la bobina rischia di non bastare.</p>
+            <div class="note careful"><p>La stampa parte <strong>subito</strong>: prima controlla che il piatto sia libero e che sia caricato il filamento giusto.</p></div>
+            <h3>Note personali</h3>
+            <p>Com'è andata, che cosa cambiare la prossima volta. Si salvano da sole mentre scrivi, compaiono nell'elenco e si trovano con la ricerca.</p>
+            <h3>Oggetto e scarto</h3>
+            <p>Quanto filamento è finito nell'oggetto e quanto in supporti, torre di spurgo e brim. Per saperlo la console deve leggere tutto il G-code: premi <strong>Analizza il G-code</strong>. Basta una volta per file, e chi non ha né supporti, né torre, né brim non ne ha bisogno.</p>
+            <h3>Altre stampe di questo progetto</h3>
+            <p>In fondo al cassetto, con esito, durata, costo e <strong>solo le impostazioni diverse</strong>: utile per capire quale profilo è venuto meglio.</p>
+            <h3>Scarica G-code</h3>
+            <p>Copia il file dalla stampante al PC.</p>
+        </div>
+        <figure><img src="cassetto.jpg" alt="Il cassetto di una stampa a due colori"></figure>
+    </div>
+</section>
+
+<section id="statistiche">
+    <h2><span>6</span>Le statistiche</h2>
+    <div class="columns tall-picture">
+        <div>
+            <p>La vista <strong>Statistiche</strong> riassume le stampe che passano i filtri: scegli per esempio un mese, o cerca un materiale, e i grafici seguono.</p>
+            <p>Il menu <strong>Misura</strong> decide che cosa contare: ore, filamento, spesa o numero di stampe.</p>
+            <ul>
+                <li><strong>Andamento.</strong> Per giorno, settimana o mese, secondo quanto tempo c'è da mostrare.</li>
+                <li><strong>Un anno di stampe.</strong> Un quadratino per giorno: più il colore è pieno, più la stampante ha lavorato.</li>
+                <li><strong>Esito.</strong> Quante sono finite, perché si sono fermate le altre, e quanto la durata vera si allontana dalla stima.</li>
+                <li><strong>Oggetto e scarto.</strong> <strong>Analizza</strong> legge i G-code che mancano, uno alla volta, quando la stampante è libera. Si può interrompere.</li>
+                <li><strong>Filamenti e progetti.</strong> I più usati, con ore, peso e costo.</li>
+            </ul>
+            <div class="note"><p><strong>Quasi tutto si può premere.</strong> Un giorno, una colonna o una riga della classifica aprono l'elenco delle stampe da cui vengono. Il filtro compare sopra l'elenco, e si toglie con la sua crocetta.</p></div>
+            <p>Il tempo di una stampa ripresa dopo un'interruzione si conta una volta sola, e il consumo di una stampa interrotta è quello vero, non quello previsto.</p>
+        </div>
+        <figure><img src="statistiche.jpg" alt="La vista delle statistiche"></figure>
+    </div>
+</section>
+
+<section id="prezzi">
+    <h2><span>7</span>Prezzi e bobine</h2>
+    <div class="columns">
+        <div>
+            <h3>Prezzi del filamento</h3>
+            <p>Un clic su <strong>Spesa</strong>, nel riepilogo, apre i prezzi al chilo. Quello <strong>standard</strong> vale per tutti; chi costa di più o di meno può avere il suo. Per tornare allo standard basta svuotare il campo.</p>
+            <p>Un prezzo cambiato vale per tutte le stampe, anche quelle già fatte, e per ciò che esporti. Una stampa con più filamenti costa in proporzione a quanto usa di ognuno.</p>
+            <figure><img src="prezzi.jpg" alt="La finestra dei prezzi"></figure>
+        </div>
+        <div>
+            <h3>Bobine</h3>
+            <p>Ogni stampa toglie il filamento che ha usato dalla bobina con lo stesso <strong>nome e colore scelti nello slicer</strong>.</p>
+            <figure><img src="bobine.jpg" alt="La finestra delle bobine"></figure>
+            <ul>
+                <li><strong>Nuova bobina</strong> riparte da 1000 g, da adesso.</li>
+                <li>Se era già sulla stampante, correggi giorno e ora: contano le stampe da lì in poi.</li>
+                <li>Se la pesi, scrivi quanto filamento resta, <strong>senza il peso della bobina vuota</strong>.</li>
+            </ul>
+        </div>
+    </div>
+</section>
+
+<section id="manutenzione">
+    <h2><span>8</span>La manutenzione</h2>
+    <div class="columns narrow-right">
+        <div>
+            <p>L'elenco dice che cosa fare ogni tot ore di stampa. Le ore passate dall'ultima volta si contano da sole, dallo storico.</p>
+            <ul>
+                <li><strong>Fatta oggi</strong> fa ripartire il conto.</li>
+                <li>Nome, ore e data si possono cambiare; <strong>Aggiungi voce</strong> ne crea una nuova.</li>
+                <li>Senza una data la voce non scade mai: scrivi quando l'hai fatta l'ultima volta.</li>
+            </ul>
+            <div class="note careful"><p>Gli intervalli di partenza sono solo indicativi, <strong>non di Creality</strong>. Adattali a come usi la stampante, e dai la precedenza agli avvisi che mostra lei, come quello di lubrificare gli assi.</p></div>
+        </div>
+        <figure><img src="manutenzione.jpg" alt="La finestra della manutenzione"></figure>
+    </div>
+</section>
+
+<section id="impostazioni" class="flows">
+    <h2><span>9</span>Impostazioni e copie</h2>
+    <div class="columns narrow-left">
+        <figure><img src="impostazioni.jpg" alt="La finestra delle impostazioni"></figure>
+        <div>
+            <p>Indirizzo e porta della stampante, ogni quanti secondi leggerne lo stato, gli avvisi di Windows e i prezzi.</p>
+            <h3>Copie di sicurezza</h3>
+            <p>Ogni giorno la console mette in uno <code>.zip</code> impostazioni, storico, note, bobine, manutenzione e analisi, e tiene le ultime dieci copie nella cartella <code>backup</code>, accanto ai dati.</p>
+            <ul>
+                <li><strong>Salva copia</strong> ne fa una dove vuoi, per esempio su una chiavetta.</li>
+                <li><strong>Ripristina</strong> la rimette al suo posto, dopo aver controllato che sia una copia della console. Quello che c'era prima viene messo da parte.</li>
+            </ul>
+            <p>Per passare a un altro PC: <strong>Salva copia</strong> sul vecchio, <strong>Ripristina</strong> sul nuovo.</p>
+            <h3>Archivio</h3>
+            <p>Le stampe che la stampante cancella dal suo storico restano nella console, con il segno dell'archivio, e contano ancora nelle statistiche. Si possono eliminare una alla volta dal cassetto, o tutte insieme da qui.</p>
+        </div>
+    </div>
+</section>
+
+<section id="esportare">
+    <h2><span>10</span>Esportare</h2>
+    <ul>
+        <li><strong>CSV.</strong> Le stampe mostrate, con tutti i dati e le note, per un foglio di calcolo. Separatori e virgole sono quelli della lingua del PC.</li>
+        <li><strong>PDF.</strong> La vista che hai davanti, impaginata su fogli A4: nella finestra di stampa scegli <em>Salva come PDF</em>. La tabella esce in orizzontale.</li>
+        <li><strong>Report.</strong> Con i sorgenti del progetto, <code>Genera_Report_Stampe.bat</code> crea una pagina HTML da aprire o mandare a qualcuno, che funziona senza la console e senza la stampante. Le note personali restano fuori, perché un report è fatto per essere condiviso.</li>
+    </ul>
+
+</section>
+
+<section id="tasti" class="flows">
+    <h2><span>11</span>Tasti rapidi</h2>
+    <table>
+        <tr><th style="width: 34mm">Tasto</th><th>Che cosa fa</th></tr>
+        <tr><td><kbd>Ctrl</kbd> <kbd>F</kbd></td><td>Va alla ricerca</td></tr>
+        <tr><td><kbd>F5</kbd></td><td>Rilegge lo storico</td></tr>
+        <tr><td><kbd>F1</kbd></td><td>Apre questa guida</td></tr>
+        <tr><td><kbd>Tab</kbd> e <kbd>Invio</kbd></td><td>Passano da una stampa all'altra e aprono il cassetto</td></tr>
+        <tr><td><kbd>←</kbd> e <kbd>→</kbd></td><td>Nel cassetto, la stampa prima e quella dopo</td></tr>
+        <tr><td><kbd>Esc</kbd></td><td>Chiude cassetto e finestre</td></tr>
+    </table>
+</section>
+
+<section id="problemi" class="flows">
+    <h2><span>12</span>Se qualcosa non va</h2>
+    <table>
+        <tr><th style="width: 55mm">Che cosa vedi</th><th>Perché, e che cosa fare</th></tr>
+        <tr><td><strong>Non raggiungibile</strong></td><td>La stampante è spenta, sta ripartendo o ha cambiato indirizzo. Lo storico resta consultabile, e la console si ricollega da sola. Se non succede, controlla l'indirizzo nelle impostazioni.</td></tr>
+        <tr><td><strong>La telecamera non risponde</strong></td><td>È spenta con la stampante, o la rete non la raggiunge. La console riprova da sola ogni 30 secondi.</td></tr>
+        <tr><td>Una stampa è <strong>Interrotta</strong></td><td>La stampante non l'ha mai chiusa, per esempio perché è mancata la corrente. Se poi l'hai ripresa, il cassetto collega le due parti.</td></tr>
+        <tr><td>Durata o costo <strong>n.d.</strong></td><td>La stampante non ha registrato quanto filamento è uscito.</td></tr>
+        <tr><td><strong>Dettagli del file non disponibili</strong></td><td>Il G-code era già stato cancellato prima che la console potesse leggerlo.</td></tr>
+        <tr><td>I grammi di una bobina non tornano</td><td>Conta solo ciò che ha lo stesso nome e lo stesso colore nello slicer. Pesa la bobina e scrivi quanto resta: da lì in poi il conto riparte giusto.</td></tr>
+        <tr><td>Avviandola di nuovo non se ne apre un'altra</td><td>È voluto: due console sugli stessi dati si darebbero fastidio. Torna in primo piano quella già aperta.</td></tr>
+    </table>
+    <p>Per tutto il resto, le segnalazioni si aprono su <strong>github.com/tiadiff/Creality-SparkX-CronoPrint</strong>, alla voce <em>Issues</em>.</p>
+</section>
+
+</body>
+</html>

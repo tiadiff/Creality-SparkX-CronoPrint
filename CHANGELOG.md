@@ -1,5 +1,28 @@
 # Changelog
 
+## 2026-12-23 (v1.6.0)
+### Added
+- Added a price of its own for every filament (`Prezzi del filamento`, from the settings or from the total cost): the others follow the standard one. A print with more filaments costs in proportion to what it takes of each one, in the page, in the notices, in the CSV and in the report.
+- Added the light theme, with a button that changes it. The window of the console follows it.
+- Added the daily backup of the data (`DataBackup.cs`): a ZIP file a day in `backup`, the last ten are kept. `Salva copia` makes one anywhere; `Ripristina` checks a copy before putting it back, and keeps aside what it replaces.
+- Added to the statistics the calendar of the last year: a click on a day opens its prints.
+- Added a summary of the prints shown (completed, hours, filament, cost) and the totals of every month, when the order is by date.
+- Added more orders, by cost and by name too, and the sorting from the headers of the table. The search finds the filaments by their color (`petg blu`).
+- Added an illustrated guide in Italian (`docs/Guida_SparkX_Console.pdf`), that `F1` and a button open from the console.
+- Added a demo (`Prova_Senza_Stampante.bat`, `demo/`): the console with a simulated printer, more than a year of made-up prints, one in progress and a camera. Its sixteen objects are solids built in Blender from their measures, and the weight and the time of their prints come from their volume.
+- Added tests of the calculations of the page and of the report (`tests/`), that GitHub runs with the build at every push.
+### Changed
+- Redesigned the page: the print in progress has a card of its own with the camera, instead of a row in every view; one set of icons and one font, clearer headers, windows, notices and empty views, a drawer that starts from the main facts, a more compact PDF.
+- Split the page into styles and scripts by topic, and the sources into `App`, `Printer` and `Data`. The report is still a single file.
+- Renamed `deletable_Avvia_SparkX_Console.bat` to `Avvia_SparkX_Console.bat`.
+- Kept the costs out of the stored history: they follow the prices.
+- Rewrote `README.md` with new pictures, and moved here the notes of the earlier versions.
+### Fixed
+- Raised the contrast of the faintest texts to at least 4.5 in both themes.
+- Wrote `1,00 kg` instead of `1000,0 g` for a weight just below one kilogram.
+- Called grey or black the darkest filaments, instead of naming a color that the eye does not see in them.
+- Left out of the list the waste of the prints that have none.
+
 ## 2026-12-23 (v1.5.0)
 ### Added
 - Added the spools (`SpoolRack.cs`, `spools.json`): the `Bobine` window tells how much filament is left on the ones in use, by what the prints of the history and the one in progress have taken since each spool was loaded. `Nuova bobina` starts again from a full one; weight, day and time can be corrected. The button tells how many spools are running out.
@@ -105,7 +128,7 @@
 - Escaped the `&` characters, replaced the `•` character that made `cmd` misread the file, removed the fixed IP and fixed the build error check in `deletable_Avvia_SparkX_Console.bat`; corrected its name in `README.md`.
 - Regenerated `printer_history.html` with the corrected data (207 jobs).
 
-## 2026-12-21
+## 2026-12-21 (v1.2.1)
 ### Changed
 - Added v1.2.1 release notes to `README.md` and prepared GitHub release `v1.2.1`.
 
@@ -117,3 +140,12 @@
 - Updated `discover_printer_ip` in `generate_printer_report.py` to also scan the printer's known subnet (`192.168.78.0/24`) with lower concurrency and longer timeout.
 - Added compact `@media print` PDF layout in `generate_printer_report.py`, fixed responsive thumbnail overlap, removed lazy-loading on inline base64 thumbnails, replaced hardcoded header IP with discovered IP, and localized `in_progress` status label.
 - Switched print row metrics/status columns to `max-content` in `generate_printer_report.py` and `printer_history.html` to prevent date/duration text overlap.
+
+## 2026-11-10 (v1.2.0)
+### Added
+- Added Multi-Filament and Multi-Color spool accounting: itemized usage per color in grams, percentage, and length, with individual filament cards and multi-color segmented progress bars.
+- Added Finished Model vs. Waste Feature Breakdown: streaming relative extrusion analysis classifying Outer/Inner walls, Infill, Top surface, Prime/Wipe towers, Supports, and Brims.
+- Added accurate cost and weight separation between actual physical parts and auxiliary print waste.
+- Added persistent breakdown caching in `feature_breakdown_cache.json` with on-demand computation engine.
+- Enhanced Slide-Over Inspector drawer, Horizontal Feed, and Plate Gallery with multi-color swatches and breakdown badges.
+- Updated standalone Python Moonraker history extractor (`generate_printer_report.py`) and offline HTML snapshot (`printer_history.html`).
