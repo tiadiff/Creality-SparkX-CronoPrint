@@ -1,0 +1,30 @@
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build the console
+        run: dotnet build SparkXPrintConsole -c Release -nologo -warnaserror
+      - name: Test the page of the console
+        run: node --test tests/page.test.mjs
+      - name: Test the standalone report
+        run: python -m unittest discover -s tests -v

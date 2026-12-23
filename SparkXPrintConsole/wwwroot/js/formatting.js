@@ -65,8 +65,8 @@ const jobsText = count => count === 1 ? '1 lavoro' : `${decimalText(count)} lavo
 // The estimates of the slicer have the seconds, the durations of the console only below five minutes
 const withoutSeconds = text => text.replace(/(\d+m) \d+s$/, '$1');
 const hoursText = seconds => `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
-const sizeText = megabytes => megabytes < 1000 ? `${decimalText(+megabytes.toFixed(1))} MB` : `${fixed(megabytes / 1024, 1)} GB`;
-const weightText = grams => grams < 1000 ? `${fixed(grams, 1)} g` : `${fixed(grams / 1000.0, 2)} kg`;
+const sizeText = megabytes => megabytes < 999.95 ? `${decimalText(+megabytes.toFixed(1))} MB` : `${fixed(megabytes / 1024, 1)} GB`;
+const weightText = grams => grams < 999.95 ? `${fixed(grams, 1)} g` : `${fixed(grams / 1000.0, 2)} kg`;
 // A print that was stopped, or whose objects were excluded on the way, uses less than its file
 const plannedNote = j => usageKnown(j) && j.planned_g > j.filament_g * 1.01 ? `, usati ${weightText(j.filament_g)}` : '';
 const usageText = ({ seconds, grams, cost }) => [hoursText(seconds), weightText(grams), euroText(cost)].join(' &bull; ');

@@ -247,6 +247,7 @@ class SimulatedPrinter:
             server.printer = self
             threading.Thread(target=server.serve_forever, name=f"simulated-printer-{port}", daemon=True).start()
             self._servers.append(server)
+        self.port, self.camera_port = (server.server_address[1] for server in self._servers)  # Port 0 takes a free one
 
     def stop(self):
         self.is_down = True  # Or the connections still open would go on answering
