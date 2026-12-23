@@ -115,7 +115,7 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 
 ### 9. Standalone HTML Snapshot Generator
 * Includes a lightweight Python script (`generate_printer_report.py`) and Windows batch runner (`Genera_Report_Stampe.bat`) to generate offline, self-contained HTML reports (`printer_history.html`) with full multi-filament and breakdown visualization without compiling .NET binaries.
-* The report is the page of the console (`SparkXPrintConsole/wwwroot/index.html`) filled with the data: it has the same views, filters and statistics, without the actions that need the printer.
+* The report is the page of the console (`SparkXPrintConsole/wwwroot`), in a single file filled with the data: it has the same views, filters and statistics, without the actions that need the printer.
 * What the console remembers completes it: the archived jobs, the details of the files deleted from the printer, and the feature breakdowns. The personal notes stay out, because a report is made to be shared.
 
 ---
@@ -135,7 +135,7 @@ To update from version 1.3.0 or earlier, unzip the new one over it: those versio
 ### Quick Start (Desktop Console)
 Launch the desktop console via the included batch script:
 ```powershell
-.\deletable_Avvia_SparkX_Console.bat
+.\Avvia_SparkX_Console.bat
 ```
 *(This opens the command prompt, compiles the sources that changed since the last start, and launches `SparkXPrintConsole.exe` directly, providing embedded real-time live telemetry, webcam streaming, and job history inside the desktop application window without launching any external browser).*
 
@@ -242,28 +242,19 @@ This queries Moonraker, extracts G-code metadata, produces `printer_history.html
 
 ```
 ├── SparkXPrintConsole/             # C# .NET 8 WinForms + WebView2 desktop application
-│   ├── Program.cs                  # High-DPI application entry point, one open console for each data folder
-│   ├── MainForm.cs                 # WinForms host window with DWM dark titlebar & WebView2 bridge
-│   ├── DesktopStatus.cs            # Progress in title, taskbar & notification area, Windows notices
-│   ├── PrinterService.cs           # Concurrent Moonraker HTTP range parser & live telemetry engine
-│   ├── PrinterDiscovery.cs         # Local network search when the printer changes address
-│   ├── Models.cs                   # Strongly-typed print job & telemetry entities
-│   ├── UserData.cs                 # Data folder in the user profile: settings, history, notes, maintenance, spools
-│   ├── AppSettings.cs              # JSON configuration persistence
-│   ├── JobNotes.cs                 # Personal notes about the prints
-│   ├── MaintenancePlan.cs          # What the printer needs every so many hours of print
-│   ├── SpoolRack.cs                # Spools in use, with the filament that was on them at a given time
-│   ├── SafeFile.cs                 # File writes that an interruption cannot leave half done
-│   ├── app.ico                     # Application icon
-│   └── wwwroot/index.html          # High-contrast dark-mode dashboard UI (emerald accents), also used by the report
-├── docs/statistics.png             # Statistics view shown in this document
-├── docs/inspector.png              # Inspector drawer shown in this document
-├── docs/maintenance.png            # Maintenance window shown in this document
-├── docs/spools.png                 # Spools window shown in this document
-├── deletable_Avvia_SparkX_Console.bat  # Launcher script: compiles the sources and starts SparkXPrintConsole.exe
-├── Genera_Report_Stampe.bat        # Batch script: generates standalone printer_history.html & opens browser
-├── generate_printer_report.py      # Standalone Python Moonraker history & range extractor
-├── .gitignore                      # Git exclusion rules for .NET and temp files
+│   ├── App/                        # The program: entry point, window, progress on the taskbar, Windows notices
+│   ├── Printer/                    # Moonraker: live status, history, G-code reading, feature breakdowns, discovery
+│   ├── Data/                       # What stays on the PC: settings, notes, maintenance, spools, CSV export
+│   ├── wwwroot/                    # The page of the console, also used by the report
+│   │   ├── index.html              # Structure of the page
+│   │   ├── css/                    # Styles: base, page, views, statistics, windows, print
+│   │   └── js/                     # Scripts, one for each topic
+│   └── app.ico                     # Application icon
+├── docs/                           # Screenshots of this document
+├── Avvia_SparkX_Console.bat        # Launcher: compiles the sources that changed and starts the console
+├── Genera_Report_Stampe.bat        # Makes the standalone report (printer_history.html) and opens it
+├── generate_printer_report.py      # Standalone Python history & range extractor for Moonraker
+├── printer_ip.cache                # Last known address of the printer, for the report
 ├── CHANGELOG.md                    # Changes by date
 ├── LICENSE                         # MIT Open Source License
 └── README.md                       # Complete technical specification

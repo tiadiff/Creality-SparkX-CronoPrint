@@ -1,0 +1,77 @@
+/* COLORS, TEXT AND WHAT EVERY PART OF THE PAGE SHARES */
+
+:root {
+    color-scheme: dark;
+
+    --bg-base: #07090c;
+    --bg-surface: #0f1217;
+    --bg-elevated: #151921;
+    --bg-hover: #1a202a;
+    --bg-viewport: #090b0e;
+
+    --border-strong: #2c3342;
+    --border: #1e232d;
+    --border-faint: #151820;
+
+    /* Strict Emerald Palette */
+    --green: #10b981;
+    --green-subtle: rgba(16, 185, 129, 0.09);
+    --green-border: rgba(16, 185, 129, 0.32);
+    --green-bright: #34d399;
+
+    --fg-white: #ffffff;
+    --fg-primary: #e2e8f0;
+    --fg-muted: #94a3b8;
+    --fg-faint: #7c8ba1;
+
+    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+}
+
+* {
+    box-sizing: border-box;
+    margin: 0;
+    padding: 0;
+}
+
+[hidden] {
+    display: none !important;
+}
+
+/* Where the keyboard is. The fields show it with their border instead */
+:focus-visible {
+    outline: 2px solid var(--green);
+    outline-offset: 1px;
+}
+
+/* A report has no console behind it */
+.report .host-only {
+    display: none;
+}
+
+/* With the dark scheme of the page a light one would get an opaque white background */
+iframe {
+    color-scheme: light;
+}
+
+body {
+    background-color: var(--bg-base);
+    color: var(--fg-primary);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    -webkit-font-smoothing: antialiased;
+    padding: 1.25rem 1.75rem 4rem;
+    user-select: none;
+}
+
+.console-root {
+    max-width: 1600px;
+    margin: 0 auto;
+}
+
+@media screen and (max-width: 768px) {
+    body {
+        padding: 0.75rem;
+    }
+}

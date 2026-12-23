@@ -1,0 +1,191 @@
+/* STATISTICS */
+
+/* VIEW 4: STATISTICS */
+.stats-view .stats-container {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+    gap: 1rem;
+}
+
+.stats-panel {
+    min-width: 0;
+    background: var(--bg-surface);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 1rem 1.35rem;
+}
+
+.stats-panel.wide {
+    grid-column: 1 / -1;
+}
+
+.stats-panel > .spec-block-title:first-child {
+    margin-top: 0;
+}
+
+.stats-panel > .btn {
+    margin-top: 0.75rem;
+    font-size: 13px;
+}
+
+.stats-panel .analysis-box {
+    margin-top: 0.75rem;
+}
+
+.stats-note {
+    font-size: 13px;
+    color: var(--fg-muted);
+}
+
+.job-link {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+}
+
+.job-link:hover {
+    color: var(--green-bright);
+}
+
+.chart-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.15rem 1.25rem;
+    font-size: 13px;
+    color: var(--fg-muted);
+}
+
+.chart-legend .chart-average {
+    margin-left: auto;
+}
+
+.chart-legend .color-dot {
+    margin-right: 6px;
+}
+
+.fill-completed {
+    background: var(--green);
+}
+
+.fill-cancelled {
+    background: #f59e0b;
+}
+
+/* The axis stays in the left padding, the dates in the bottom one */
+.chart {
+    padding: 1rem 0.75rem 1.75rem 3.5rem;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--fg-muted);
+}
+
+.chart-plot {
+    position: relative;
+    height: 200px;
+    display: flex;
+}
+
+.chart-line {
+    position: absolute;
+    left: 0;
+    right: 0;
+    border-top: 1px solid var(--border);
+}
+
+.chart-line span {
+    position: absolute;
+    right: 100%;
+    transform: translateY(-50%);
+    padding-right: 8px;
+    white-space: nowrap;
+}
+
+.chart-column {
+    position: relative;
+    flex: 1 1 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-end;
+}
+
+.chart-bar {
+    width: 76%;
+    max-width: 56px;
+}
+
+.chart-column:hover {
+    background: rgba(148, 163, 184, 0.12);
+}
+
+.chart-label {
+    position: absolute;
+    top: 100%;
+    left: 50%;
+    transform: translateX(-50%);
+    padding-top: 6px;
+    white-space: nowrap;
+}
+
+.stats-table thead {
+    position: static;
+    background: none;
+}
+
+.stats-table th {
+    font-size: 11px;
+}
+
+.stats-table th,
+.stats-table td {
+    padding: 6px;
+}
+
+.stats-table th:not(:first-child),
+.stats-table td:not(:first-child) {
+    text-align: right;
+    font-family: var(--font-mono);
+}
+
+.stats-table th:first-child,
+.stats-table td:first-child {
+    width: 100%;
+    padding-left: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+.stats-table th:last-child,
+.stats-table td:last-child {
+    padding-right: 0;
+}
+
+.stats-table .color-dot,
+.spool-name .color-dot {
+    margin-right: 8px;
+}
+
+.ranking-code {
+    font-family: var(--font-mono);
+    font-size: 11px;
+    color: var(--fg-faint);
+}
+
+.ranking-bar {
+    height: 4px;
+    margin-top: 4px;
+    border-radius: 2px;
+    background: var(--border-faint);
+    overflow: hidden;
+}
+
+.ranking-bar div {
+    height: 100%;
+    background: var(--green);
+}
+
+@media screen and (max-width: 1000px) {
+    .stats-view .stats-container {
+        grid-template-columns: minmax(0, 1fr);
+    }
+}

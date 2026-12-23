@@ -1,0 +1,447 @@
+/* PRINT / PDF */
+
+/* PRINT / PDF: light colors and compact rows, without the controls */
+@page {
+    size: A4 portrait;
+    margin: 8mm;
+    /* The console prints its dark window color in the margins without this */
+    background: #ffffff;
+}
+
+@media print {
+    :root {
+        color-scheme: light;
+
+        --bg-base: #ffffff;
+        --bg-surface: #ffffff;
+        --bg-elevated: #f1f5f9;
+        --bg-viewport: #f1f5f9;
+
+        --border-strong: #cbd5e1;
+        --border: #cbd5e1;
+        --border-faint: #cbd5e1;
+
+        --green: #059669;
+        --green-subtle: #ecfdf5;
+        --green-border: #6ee7b7;
+        --green-bright: #047857;
+
+        --fg-white: #0f172a;
+        --fg-primary: #1e293b;
+        --fg-muted: #475569;
+        --fg-faint: #64748b;
+    }
+
+    * {
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+        box-shadow: none !important;
+    }
+
+    /* The page width is not a whole number of pixels: the last one, with the borders, would be cut */
+    body {
+        padding: 0 1px;
+        font-size: 8pt;
+        line-height: 1.25;
+    }
+
+    .console-root {
+        max-width: none;
+    }
+
+    .conn-pill,
+    .header-actions,
+    .live-banner,
+    .action-toolbar,
+    .results-bar .btn,
+    .stats-panel > .btn,
+    .analysis-box,
+    .overlay,
+    .notice-stack {
+        display: none !important;
+    }
+
+    .console-header {
+        background: #f8fafc;
+        border-radius: 3px;
+        padding: 4px 8px;
+        margin-bottom: 5px;
+        gap: 6px;
+    }
+
+    .brand-name {
+        font-size: 8.5pt;
+    }
+
+    .print-date {
+        display: inline;
+        font-size: 7pt;
+        color: var(--fg-muted);
+    }
+
+    .telemetry-summary {
+        gap: 4px;
+    }
+
+    .stat-pill {
+        border-radius: 2px;
+        padding: 2px 5px;
+        gap: 3px;
+    }
+
+    .stat-label {
+        font-size: 5.5pt;
+    }
+
+    .stat-num {
+        font-size: 7pt;
+    }
+
+    .results-bar {
+        margin-bottom: 5px;
+        font-size: 7pt;
+    }
+
+    .filter-chip {
+        border-radius: 2px;
+        font-size: 6.2pt;
+        padding: 1px 4px;
+    }
+
+    .filter-chip::after {
+        content: none;
+    }
+
+    .status-badge {
+        font-size: 5.2pt;
+        padding: 1px 4px;
+        border-radius: 2px;
+    }
+
+    .status-badge.in_progress,
+    .status-badge.preparing {
+        background: #fef3c7;
+        color: #92400e;
+        border-color: #fcd34d;
+    }
+
+    .status-badge.paused {
+        background: #e0f2fe;
+        color: #075985;
+        border-color: #7dd3fc;
+    }
+
+    .status-badge.failed {
+        background: #fee2e2;
+        color: #991b1b;
+        border-color: #fca5a5;
+    }
+
+    .tag-pill {
+        font-size: 5.6pt;
+        padding: 1px 4px;
+        border-radius: 2px;
+        line-height: 1.2;
+        gap: 3px;
+    }
+
+    .tag-pill strong {
+        font-size: 5.4pt;
+    }
+
+    .color-dot {
+        width: 6px;
+        height: 6px;
+        border-color: #475569;
+    }
+
+    .placeholder-svg {
+        width: 24px;
+        height: 24px;
+    }
+
+    /* List */
+    .list-view .feed-container {
+        gap: 3px;
+    }
+
+    .feed-row {
+        grid-template-columns: 34px minmax(0, 1fr) max-content max-content;
+        gap: 8px;
+        padding: 3px 6px;
+        border-radius: 3px;
+        break-inside: avoid;
+    }
+
+    .feed-row.active-print-row,
+    .feed-row.active-print-row.preparing,
+    .feed-row.active-print-row.paused {
+        background: #ffffff;
+    }
+
+    .feed-history-divider {
+        margin: 4px 0;
+        font-size: 5.5pt;
+    }
+
+    .feed-thumb-box {
+        width: 34px;
+        height: 34px;
+        border-radius: 2px;
+    }
+
+    .feed-thumb-img {
+        filter: none;
+    }
+
+    .feed-title {
+        font-size: 8pt;
+        margin-bottom: 1px;
+        line-height: 1.15;
+    }
+
+    .live-pulse {
+        display: none;
+    }
+
+    .feed-file {
+        font-size: 5.8pt;
+        margin-bottom: 2px;
+        line-height: 1.1;
+    }
+
+    .feed-tags {
+        gap: 3px;
+    }
+
+    .job-note {
+        display: block;
+        margin-top: 2px;
+        font-size: 5.8pt;
+        line-height: 1.2;
+        white-space: pre-line;
+    }
+
+    .feed-col-specs {
+        display: none;
+    }
+
+    .feed-col-metrics {
+        gap: 1px;
+        align-items: flex-end;
+        white-space: nowrap;
+    }
+
+    .metric-duration {
+        font-size: 7pt;
+        gap: 2px;
+    }
+
+    .metric-delta {
+        font-size: 5.5pt;
+    }
+
+    .metric-delta.slower {
+        color: #b45309;
+    }
+
+    .metric-grams {
+        font-size: 5.8pt;
+    }
+
+    .metric-cost {
+        font-size: 6.8pt;
+        margin-top: 0;
+    }
+
+    .feed-col-status {
+        gap: 1px;
+        white-space: nowrap;
+    }
+
+    .feed-date {
+        font-size: 5.8pt;
+        line-height: 1.15;
+    }
+
+    .feed-job-id {
+        font-size: 5.2pt;
+    }
+
+    /* Gallery */
+    .gallery-view .gallery-grid {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 5px;
+    }
+
+    .gallery-item {
+        border-radius: 3px;
+        break-inside: avoid;
+    }
+
+    .gallery-viewport {
+        height: 75px;
+    }
+
+    .gallery-viewport .status-badge {
+        top: 3px;
+        right: 3px;
+    }
+
+    .gallery-body {
+        padding: 4px 5px;
+        gap: 2px;
+    }
+
+    .gallery-title {
+        font-size: 7pt;
+    }
+
+    .gallery-metrics {
+        font-size: 6pt;
+        margin: 0;
+    }
+
+    .gallery-date {
+        font-size: 5.8pt;
+        margin-top: 0;
+    }
+
+    /* Table */
+    .table-view .table-container {
+        border-radius: 0;
+    }
+
+    th, td {
+        min-width: 0 !important;
+        padding: 2px 5px !important;
+        font-size: 6.2pt !important;
+    }
+
+    thead {
+        background: #f1f5f9;
+        position: static;
+    }
+
+    th {
+        color: #0f172a;
+        border-bottom: 1px solid #94a3b8;
+    }
+
+    tr {
+        break-inside: avoid;
+    }
+
+    .cell-pattern {
+        font-size: 5.4pt;
+    }
+
+    .table-thumb {
+        width: 22px;
+        height: 22px;
+        border-radius: 2px;
+    }
+
+    /* Statistics */
+    .stats-view .stats-container {
+        gap: 5px;
+    }
+
+    .stats-panel {
+        border-radius: 3px;
+        padding: 6px 8px;
+        break-inside: avoid;
+    }
+
+    .spec-block-title {
+        font-size: 6.5pt;
+        margin-bottom: 4px;
+        padding-bottom: 2px;
+    }
+
+    .stats-note,
+    .chart-legend,
+    .spec-row,
+    .breakdown-item-row {
+        font-size: 6.2pt;
+    }
+
+    .spec-row {
+        padding: 2px 0;
+    }
+
+    .chart {
+        padding: 10px 6px 16px 40px;
+        font-size: 5.6pt;
+    }
+
+    .chart-plot {
+        height: 120px;
+    }
+
+    .chart-label {
+        padding-top: 4px;
+    }
+
+    .fill-cancelled {
+        background: #d97706;
+    }
+
+    .segment-bar {
+        height: 7px;
+        margin: 5px 0;
+    }
+
+    .breakdown-summary-grid {
+        gap: 5px;
+        margin: 5px 0;
+    }
+
+    .breakdown-card {
+        border-radius: 3px;
+        padding: 4px 6px;
+    }
+
+    .breakdown-card-title {
+        font-size: 5.4pt;
+        margin-bottom: 1px;
+    }
+
+    .breakdown-card-num {
+        font-size: 8pt;
+    }
+
+    .breakdown-card-pct {
+        font-size: 6.5pt;
+    }
+
+    .breakdown-card-sub {
+        font-size: 5.8pt;
+        margin-top: 0;
+    }
+
+    .breakdown-card.waste .breakdown-card-title,
+    .breakdown-card.waste .breakdown-card-pct {
+        color: #b45309;
+    }
+
+    .breakdown-item-row {
+        border-radius: 2px;
+        margin-bottom: 2px;
+        padding: 2px 5px;
+    }
+
+    .stats-table th:first-child,
+    .stats-table td:first-child {
+        padding-left: 0 !important;
+    }
+
+    .ranking-code {
+        font-size: 5.2pt;
+    }
+
+    .ranking-bar {
+        height: 3px;
+        margin-top: 2px;
+    }
+}

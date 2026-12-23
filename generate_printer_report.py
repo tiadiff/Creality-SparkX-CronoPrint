@@ -2,10 +2,10 @@
 SparkX i7 print history report.
 
 Reads the print history and the details of the G-Codes from Moonraker, and writes them into a copy of the page of
-the desktop console (SparkXPrintConsole/wwwroot/index.html), that then works offline and without the console.
+the desktop console (SparkXPrintConsole/wwwroot): a single file, that works offline and without the console.
 What the console remembers completes them: the jobs that the printer has forgotten, the details of the deleted files
 and the analyses. Its personal notes stay out: a report is made to be shared.
-The rules are the same as in SparkXPrintConsole/PrinterService.cs: a change here belongs there too.
+The rules are the same as in SparkXPrintConsole/Printer: a change here belongs there too.
 """
 
 import argparse
@@ -28,10 +28,12 @@ SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 CONSOLE_DIR = os.path.join(SCRIPT_DIR, "SparkXPrintConsole")
 IP_CACHE_FILE = os.path.join(SCRIPT_DIR, "printer_ip.cache")
 
-PAGE_FILE = os.path.join(CONSOLE_DIR, "wwwroot", "index.html")
+PAGE_DIR = os.path.join(CONSOLE_DIR, "wwwroot")
 PAGE_DATA_MARKER = "const report = null;"
+PAGE_STYLE = re.compile(r'<link rel="stylesheet" href="([^"]+)">')
+PAGE_SCRIPT = re.compile(r'<script src="([^"]+)"></script>')
 
-# Folders where the console can have its data, see UserData.cs
+# Folders where the console can have its data, see Data/UserData.cs
 if os.environ.get("SPARKX_CONSOLE_DATA"):
     CONSOLE_DATA_DIRS = [os.environ["SPARKX_CONSOLE_DATA"]]
 else:
@@ -67,7 +69,7 @@ SLICER_SUFFIX = re.compile(
     r")$",
     re.IGNORECASE)
 
-DETAILS_VERSION = 1  # The one of PrinterService.cs: the console can have read the same details
+DETAILS_VERSION = 1  # The one of PrinterService.Files.cs: the console can have read the same details
 NOT_AVAILABLE = "N/D"
 UNKNOWN_COLOR = "#64748B"
 DEFAULT_GRAMS_PER_METER = math.pi * 0.875 ** 2 * 1.24  # 1.75 mm PLA, for the files that do not tell their own weight
@@ -770,12 +772,18 @@ def fetch_printer_history(ip, port, limit=0):
 
 # ---------- REPORT ----------
 
+def read_page_file(name):
+    with open(os.path.join(PAGE_DIR, name), encoding="utf-8") as f:
+        return f.read()
+
+
 def load_page():
-    with open(PAGE_FILE, encoding="utf-8") as f:
-        page = f.read()
+    """The page of the console with its styles and scripts inside, so that the report is a single file."""
+    page = read_page_file("index.html")
     if page.count(PAGE_DATA_MARKER) != 1:
-        raise RuntimeError(f'"{PAGE_DATA_MARKER}" deve comparire una volta sola in {PAGE_FILE}.')
-    return page
+        raise RuntimeError(f'"{PAGE_DATA_MARKER}" deve comparire una volta sola in index.html.')
+    page = PAGE_STYLE.sub(lambda link: f"<style>\n{read_page_file(link[1])}</style>", page)
+    return PAGE_SCRIPT.sub(lambda script: f"<script>\n{read_page_file(script[1])}</script>", page)
 
 
 def write_report(page, report, output_path):
