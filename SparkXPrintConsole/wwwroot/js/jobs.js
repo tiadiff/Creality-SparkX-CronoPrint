@@ -32,7 +32,7 @@ function filamentTag(j) {
 
 function breakdownTag(j) {
     const bd = j.breakdown;
-    if (!bd?.has_breakdown) return '';
+    if (!bd?.has_breakdown || bd.waste_total_g <= 0) return '';
     const summary = `Oggetto: ${gramsText(j, bd.model_g)} (${pctText(bd.model_pct)}) &bull; Supporti, torre e brim: ${gramsText(j, bd.waste_total_g)} (${pctText(bd.waste_total_pct)})`;
     return tag('Scarto', pctText(bd.waste_total_pct), '', summary);
 }

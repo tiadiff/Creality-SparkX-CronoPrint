@@ -16,6 +16,11 @@ feature_breakdown_cache.json
 # Report with the print history of the user
 printer_history.html
 
+# Data of the console of the demo, and the Blender file that its script makes
+demo/data/
+*.blend
+*.blend1
+
 # Distribution packages
 dist/
 build/
