@@ -1,447 +1,513 @@
-/* PRINT / PDF */
+/* PRINT / PDF: the light colors and compact rows, without the controls */
 
-/* PRINT / PDF: light colors and compact rows, without the controls */
 @page {
     size: A4 portrait;
     margin: 8mm;
-    /* The console prints its dark window color in the margins without this */
+    /* The console prints its window color in the margins without this */
     background: #ffffff;
 }
 
 @media print {
-    :root {
+    :root,
+    :root.light {
         color-scheme: light;
-
         --bg-base: #ffffff;
-        --bg-surface: #ffffff;
-        --bg-elevated: #f1f5f9;
-        --bg-viewport: #f1f5f9;
-
-        --border-strong: #cbd5e1;
-        --border: #cbd5e1;
-        --border-faint: #cbd5e1;
-
-        --green: #059669;
-        --green-subtle: #ecfdf5;
-        --green-border: #6ee7b7;
-        --green-bright: #047857;
-
-        --fg-white: #0f172a;
-        --fg-primary: #1e293b;
-        --fg-muted: #475569;
-        --fg-faint: #64748b;
+        --header-height: 0px;
     }
 
     * {
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
+        animation: none !important;
         box-shadow: none !important;
+        transform: none !important;
+        transition: none !important;
     }
 
     /* The page width is not a whole number of pixels: the last one, with the borders, would be cut */
     body {
         padding: 0 1px;
-        font-size: 8pt;
-        line-height: 1.25;
-    }
-
-    .console-root {
-        max-width: none;
+        font-size: 7pt;
+        line-height: 1.3;
     }
 
     .conn-pill,
     .header-actions,
-    .live-banner,
-    .action-toolbar,
-    .results-bar .btn,
-    .stats-panel > .btn,
-    .analysis-box,
+    .toolbar,
+    .camera-box,
     .overlay,
-    .notice-stack {
+    .notice-stack,
+    .analysis-box,
+    .panel > .btn,
+    .live-warning {
         display: none !important;
     }
 
-    .console-header {
-        background: #f8fafc;
-        border-radius: 3px;
-        padding: 4px 8px;
-        margin-bottom: 5px;
+    .icon:not(.thumb > .icon) {
+        width: 8px !important;
+        height: 8px !important;
+    }
+
+    .app-header {
+        position: static;
+        border: none;
+        background: none;
+        backdrop-filter: none;
+    }
+
+    .app-header-row,
+    .page-main {
+        max-width: none;
+        padding: 0;
+    }
+
+    .app-header-row {
+        gap: 10px;
+        min-height: 0;
+        margin-bottom: 6px;
+    }
+
+    .page-main {
         gap: 6px;
     }
 
+    .brand {
+        gap: 6px;
+    }
+
+    .brand-logo {
+        width: 20px;
+        height: 20px;
+    }
+
     .brand-name {
-        font-size: 8.5pt;
+        font-size: 9pt;
     }
 
-    .print-date {
+    .brand-subtitle {
+        font-size: 6pt;
+    }
+
+    .print-only {
         display: inline;
-        font-size: 7pt;
         color: var(--fg-muted);
+        font-size: 6.5pt;
     }
 
-    .telemetry-summary {
-        gap: 4px;
+    #printFilters {
+        flex: 1;
+        text-align: right;
     }
 
-    .stat-pill {
-        border-radius: 2px;
-        padding: 2px 5px;
+    /* Summary */
+    .summary {
+        grid-template-columns: repeat(5, 1fr);
+        border-radius: 4px;
+    }
+
+    .summary .summary-item {
+        grid-column: auto;
+        padding: 3px 7px;
+        border-top: none;
+    }
+
+    .summary .summary-item:not(:first-child) {
+        border-left: 1px solid var(--border);
+    }
+
+    .summary-label,
+    .summary-note {
         gap: 3px;
+        font-size: 5.8pt;
     }
 
-    .stat-label {
-        font-size: 5.5pt;
+    .summary-value {
+        font-size: 9pt;
+        line-height: 1.25;
     }
 
-    .stat-num {
-        font-size: 7pt;
-    }
-
-    .results-bar {
-        margin-bottom: 5px;
-        font-size: 7pt;
-    }
-
-    .filter-chip {
-        border-radius: 2px;
-        font-size: 6.2pt;
-        padding: 1px 4px;
-    }
-
-    .filter-chip::after {
-        content: none;
-    }
-
-    .status-badge {
-        font-size: 5.2pt;
-        padding: 1px 4px;
-        border-radius: 2px;
-    }
-
-    .status-badge.in_progress,
-    .status-badge.preparing {
-        background: #fef3c7;
-        color: #92400e;
-        border-color: #fcd34d;
-    }
-
-    .status-badge.paused {
-        background: #e0f2fe;
-        color: #075985;
-        border-color: #7dd3fc;
-    }
-
-    .status-badge.failed {
-        background: #fee2e2;
-        color: #991b1b;
-        border-color: #fca5a5;
-    }
-
-    .tag-pill {
-        font-size: 5.6pt;
-        padding: 1px 4px;
-        border-radius: 2px;
-        line-height: 1.2;
-        gap: 3px;
-    }
-
-    .tag-pill strong {
-        font-size: 5.4pt;
-    }
-
-    .color-dot {
-        width: 6px;
-        height: 6px;
-        border-color: #475569;
-    }
-
-    .placeholder-svg {
-        width: 24px;
-        height: 24px;
-    }
-
-    /* List */
-    .list-view .feed-container {
-        gap: 3px;
-    }
-
-    .feed-row {
-        grid-template-columns: 34px minmax(0, 1fr) max-content max-content;
-        gap: 8px;
-        padding: 3px 6px;
-        border-radius: 3px;
+    /* Print in progress */
+    .live-card {
+        display: block;
+        padding: 5px 8px;
+        border-radius: 4px;
         break-inside: avoid;
     }
 
-    .feed-row.active-print-row,
-    .feed-row.active-print-row.preparing,
-    .feed-row.active-print-row.paused {
-        background: #ffffff;
+    .live-head {
+        gap: 8px;
     }
 
-    .feed-history-divider {
-        margin: 4px 0;
-        font-size: 5.5pt;
-    }
-
-    .feed-thumb-box {
+    .live-thumb {
         width: 34px;
         height: 34px;
-        border-radius: 2px;
     }
 
-    .feed-thumb-img {
-        filter: none;
-    }
-
-    .feed-title {
+    .live-title {
+        display: inline;
+        margin: 0 6px;
         font-size: 8pt;
-        margin-bottom: 1px;
-        line-height: 1.15;
+    }
+
+    .live-heading .tags {
+        margin-top: 3px;
+    }
+
+    .live-percent {
+        font-size: 12pt;
+    }
+
+    .live-percent small {
+        font-size: 7pt;
+    }
+
+    .live-progress {
+        height: 3px;
+        margin: 4px 0;
+    }
+
+    .live-metrics {
+        grid-template-columns: repeat(8, 1fr);
+        gap: 4px;
+    }
+
+    .live-metrics dt,
+    .live-metrics small {
+        font-size: 5.6pt;
+    }
+
+    .live-metrics dd {
+        margin: 0;
+        font-size: 6.8pt;
+    }
+
+    /* Badges and tags */
+    .badge {
+        gap: 2px;
+        padding: 0 5px 0 4px;
+        font-size: 5.8pt;
     }
 
     .live-pulse {
-        display: none;
+        width: 4px;
+        height: 4px;
     }
 
-    .feed-file {
+    .tags {
+        gap: 2px 3px;
+    }
+
+    .tag {
+        gap: 2px;
+        padding: 0 4px;
+        border-radius: 3px;
         font-size: 5.8pt;
-        margin-bottom: 2px;
-        line-height: 1.1;
     }
 
-    .feed-tags {
+    .dot {
+        width: 6px;
+        height: 6px;
+        border: 0.5px solid #94a3b8;
+    }
+
+    .dots .dot:not(:first-child) {
+        margin-left: -1px;
+    }
+
+    .color-code {
+        font-size: 5pt;
+    }
+
+    .thumb {
+        border-radius: 3px;
+    }
+
+    /* Months */
+    .month-title {
+        gap: 6px;
+        margin: 4px 0 0;
+        font-size: 7.5pt;
+        break-after: avoid;
+    }
+
+    .month-title span {
+        font-size: 6.2pt;
+    }
+
+    .empty-view {
+        padding: 20px;
+    }
+
+    /* List */
+    .list-view .job-list {
         gap: 3px;
+    }
+
+    .job-row {
+        grid-template-columns: 34px minmax(0, 1fr) max-content 62px;
+        gap: 9px;
+        padding: 3px 7px 3px 4px;
+        border-radius: 4px;
+        break-inside: avoid;
+    }
+
+    .job-row .thumb {
+        width: 34px;
+        height: 34px;
+    }
+
+    .job-title {
+        font-size: 7.6pt;
+        line-height: 1.2;
+    }
+
+    .job-title .icon {
+        width: 8px;
+        height: 8px;
+    }
+
+    .job-main {
+        grid-column: auto;
+    }
+
+    .job-main .tags {
+        margin-top: 2px;
+    }
+
+    .job-date {
+        font-size: 6.2pt;
+    }
+
+    .job-id {
+        font-size: 5.6pt;
     }
 
     .job-note {
         display: block;
         margin-top: 2px;
-        font-size: 5.8pt;
-        line-height: 1.2;
+        padding-left: 4px;
+        font-size: 6pt;
         white-space: pre-line;
     }
 
-    .feed-col-specs {
+    .job-specs {
         display: none;
     }
 
-    .feed-col-metrics {
-        gap: 1px;
-        align-items: flex-end;
+    .job-usage {
+        grid-column: auto;
+        display: block;
+        font-size: 6pt;
+        line-height: 1.3;
+        text-align: right;
         white-space: nowrap;
     }
 
-    .metric-duration {
+    .job-duration {
         font-size: 7pt;
-        gap: 2px;
     }
 
-    .metric-delta {
-        font-size: 5.5pt;
-    }
-
-    .metric-delta.slower {
-        color: #b45309;
-    }
-
-    .metric-grams {
-        font-size: 5.8pt;
-    }
-
-    .metric-cost {
+    .job-usage .cost {
         font-size: 6.8pt;
-        margin-top: 0;
     }
 
-    .feed-col-status {
-        gap: 1px;
-        white-space: nowrap;
-    }
-
-    .feed-date {
+    .delta {
         font-size: 5.8pt;
-        line-height: 1.15;
     }
 
-    .feed-job-id {
-        font-size: 5.2pt;
+    .job-state {
+        grid-column: auto;
+        align-self: center;
+        justify-content: flex-end;
     }
 
     /* Gallery */
-    .gallery-view .gallery-grid {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
+    .gallery-view .gallery {
+        grid-template-columns: repeat(5, minmax(0, 1fr));
         gap: 5px;
     }
 
-    .gallery-item {
-        border-radius: 3px;
+    .job-card {
+        border-radius: 4px;
         break-inside: avoid;
     }
 
-    .gallery-viewport {
-        height: 75px;
+    .card-picture .thumb {
+        height: 74px;
+        border-radius: 0;
     }
 
-    .gallery-viewport .status-badge {
+    .card-picture .badge {
         top: 3px;
         right: 3px;
     }
 
-    .gallery-body {
-        padding: 4px 5px;
+    .card-body {
         gap: 2px;
+        padding: 3px 5px 4px;
     }
 
-    .gallery-title {
-        font-size: 7pt;
+    .card-body .job-title {
+        font-size: 6.8pt;
     }
 
-    .gallery-metrics {
+    .card-usage {
         font-size: 6pt;
-        margin: 0;
     }
 
-    .gallery-date {
-        font-size: 5.8pt;
-        margin-top: 0;
+    .card-body .job-date {
+        font-size: 5.6pt;
     }
 
     /* Table */
-    .table-view .table-container {
+    .table-view .table-box {
         border-radius: 0;
+        border: none;
     }
 
-    th, td {
+    th,
+    td {
         min-width: 0 !important;
-        padding: 2px 5px !important;
+        padding: 2px 4px !important;
         font-size: 6.2pt !important;
     }
 
-    thead {
-        background: #f1f5f9;
+    .table-box th {
         position: static;
+        border-bottom: 1px solid var(--border-strong);
+        border-radius: 0 !important;
+        color: var(--fg-strong);
     }
 
-    th {
-        color: #0f172a;
-        border-bottom: 1px solid #94a3b8;
+    .sort-button .icon {
+        display: none;
     }
 
     tr {
         break-inside: avoid;
     }
 
+    .month-row {
+        break-after: avoid;
+    }
+
     .cell-pattern {
         font-size: 5.4pt;
     }
 
-    .table-thumb {
-        width: 22px;
-        height: 22px;
+    .table-box .thumb {
+        width: 20px;
+        height: 20px;
         border-radius: 2px;
     }
 
     /* Statistics */
-    .stats-view .stats-container {
-        gap: 5px;
+    .stats-view .stats {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 6px;
     }
 
-    .stats-panel {
-        border-radius: 3px;
+    .panel {
         padding: 6px 8px;
+        border-radius: 4px;
         break-inside: avoid;
     }
 
-    .spec-block-title {
-        font-size: 6.5pt;
+    .section-title {
+        gap: 4px;
         margin-bottom: 4px;
-        padding-bottom: 2px;
+        font-size: 7.6pt;
     }
 
-    .stats-note,
-    .chart-legend,
-    .spec-row,
-    .breakdown-item-row {
+    .section-title .icon {
+        width: 9px;
+        height: 9px;
+    }
+
+    .hint,
+    .legend,
+    .row,
+    .part-row {
         font-size: 6.2pt;
     }
 
-    .spec-row {
+    .row,
+    .part-row {
         padding: 2px 0;
     }
 
+    .part-name small,
+    .share-note,
+    .share-title {
+        font-size: 5.8pt;
+    }
+
     .chart {
-        padding: 10px 6px 16px 40px;
-        font-size: 5.6pt;
+        padding: 8px 4px 14px 34px;
+        font-size: 5.8pt;
     }
 
     .chart-plot {
-        height: 120px;
+        height: 110px;
     }
 
     .chart-label {
-        padding-top: 4px;
+        padding-top: 3px;
+        transform: translateX(-50%) !important;
     }
 
-    .fill-cancelled {
-        background: #d97706;
+    .chart-line span {
+        padding-right: 5px;
+        transform: translateY(-50%) !important;
     }
 
-    .segment-bar {
-        height: 7px;
-        margin: 5px 0;
+    .calendar {
+        --square: 7px;
+        --gap: 1.5px;
+        grid-template-rows: 9px repeat(7, var(--square));
+        margin-top: 4px;
+        font-size: 5.4pt;
     }
 
-    .breakdown-summary-grid {
+    .calendar-day,
+    .calendar-scale i {
+        border-radius: 1px;
+    }
+
+    .calendar-scale i {
+        width: 6px;
+        height: 6px;
+    }
+
+    .share-bar {
+        height: 6px;
+    }
+
+    .share-cards {
         gap: 5px;
         margin: 5px 0;
     }
 
-    .breakdown-card {
+    .share-card {
+        padding: 3px 6px;
         border-radius: 3px;
-        padding: 4px 6px;
     }
 
-    .breakdown-card-title {
-        font-size: 5.4pt;
-        margin-bottom: 1px;
-    }
-
-    .breakdown-card-num {
+    .share-amount {
         font-size: 8pt;
     }
 
-    .breakdown-card-pct {
-        font-size: 6.5pt;
+    .share-amount small {
+        font-size: 6.2pt;
     }
 
-    .breakdown-card-sub {
-        font-size: 5.8pt;
-        margin-top: 0;
-    }
-
-    .breakdown-card.waste .breakdown-card-title,
-    .breakdown-card.waste .breakdown-card-pct {
-        color: #b45309;
-    }
-
-    .breakdown-item-row {
-        border-radius: 2px;
-        margin-bottom: 2px;
-        padding: 2px 5px;
-    }
-
-    .stats-table th:first-child,
-    .stats-table td:first-child {
+    .ranking th:first-child,
+    .ranking td:first-child {
         padding-left: 0 !important;
     }
 
-    .ranking-code {
-        font-size: 5.2pt;
-    }
-
-    .ranking-bar {
-        height: 3px;
+    .ranking .level-bar {
+        height: 2.5px;
         margin-top: 2px;
     }
 }

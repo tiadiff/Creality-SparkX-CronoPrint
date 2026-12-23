@@ -56,6 +56,10 @@ const HOST_MESSAGES = {
     note_saved(msg) {
         confirmNote(msg);
     },
+    backup_saved(msg) {
+        lastBackup = msg.lastBackup;
+        updateDataRows();
+    },
     camera_content(msg) {
         if (frameUrls[msg.frameId] === cameraUrl()) showCameraState(msg.frameId, !msg.isError);
     },
@@ -85,21 +89,22 @@ function showJobs({ jobs, notes: storedNotes, notesError }) {
 }
 
 function renderAll() {
-    updateSummaryKpis();
+    updateTabs();
     renderLiveBanner();
     filterJobs();
+    updateLiveValues();
     refreshInspector();
     refreshMaintenance();
     renderSpoolOptions();
     refreshSpools();
-    updateArchiveRow();
+    updateDataRows();
 }
 
 function applySettings(settings) {
     costPerKg = settings.costPerKg || costPerKg;
+    if (settings.filamentPrices) filamentPrices = new Map(Object.entries(settings.filamentPrices));
     printerIp = settings.printerIp || printerIp;
     printerPort = settings.printerPort || printerPort;
     pollInterval = settings.pollInterval || pollInterval;
     notifyPrintEvents = settings.notifyPrintEvents ?? notifyPrintEvents;
-    byId('costPerKgInput').value = costPerKg.toFixed(2);
 }

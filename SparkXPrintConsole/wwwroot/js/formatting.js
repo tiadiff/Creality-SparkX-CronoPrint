@@ -42,13 +42,15 @@ const labelOf = (labels, value) => textOf(labels[value] ?? value);
 const UNKNOWN_COLOR = '#64748B'; // The console and the report write it too
 const safeColor = color => /^#([0-9a-f]{6}|[0-9a-f]{8})$/i.test(color) ? color : UNKNOWN_COLOR;
 
-// One rule for every view: cost = grams used x current rate. A job that was never closed has nothing recorded
-const costOf = grams => grams * costPerKg / 1000.0;
-const euroText = amount => `€${fixed(amount, 2)}`;
+// As in "1.234,50"
+const grouped = text => text.replace(/^-?\d+/, digits => digits.replace(/\B(?=(\d{3})+$)/g, '.'));
+const euroText = amount => `€${grouped(fixed(amount, 2))}`;
+
+// A job that was never closed has nothing recorded
 const usageKnown = j => j.usage_recorded !== false;
 const fileExists = j => j.file_exists !== false;
 const hasEnded = j => j.status_group !== 'in_progress';
-const costText = (j, grams = j.filament_g) => usageKnown(j) ? euroText(costOf(grams)) : 'n.d.';
+const costText = (j, grams = j.filament_g) => usageKnown(j) ? euroText(costOf(j, grams)) : 'n.d.';
 const gramsText = (j, grams = j.filament_g) => usageKnown(j) ? weightText(grams) : 'n.d.';
 const metersText = (j, meters = j.filament_m) => usageKnown(j) ? `${fixed(meters, 2)} m` : 'n.d.';
 const durationText = (j, duration = j.print_duration_str) => usageKnown(j) ? textOf(duration) : 'n.d.';
@@ -56,26 +58,30 @@ const durationText = (j, duration = j.print_duration_str) => usageKnown(j) ? tex
 const totalsOf = jobs => ({
     jobs: jobs.length,
     seconds: jobs.reduce((sum, j) => sum + j.print_duration, 0),
-    grams: jobs.reduce((sum, j) => sum + j.filament_g, 0)
+    grams: jobs.reduce((sum, j) => sum + j.filament_g, 0),
+    cost: jobs.reduce((sum, j) => sum + costOf(j), 0)
 });
 const jobsText = count => count === 1 ? '1 lavoro' : `${decimalText(count)} lavori`;
+// The estimates of the slicer have the seconds, the durations of the console only below five minutes
+const withoutSeconds = text => text.replace(/(\d+m) \d+s$/, '$1');
 const hoursText = seconds => `${Math.floor(seconds / 3600)}h ${Math.floor(seconds % 3600 / 60)}m`;
 const sizeText = megabytes => megabytes < 1000 ? `${decimalText(+megabytes.toFixed(1))} MB` : `${fixed(megabytes / 1024, 1)} GB`;
 const weightText = grams => grams < 1000 ? `${fixed(grams, 1)} g` : `${fixed(grams / 1000.0, 2)} kg`;
 // A print that was stopped, or whose objects were excluded on the way, uses less than its file
-const plannedText = j => usageKnown(j) && j.planned_g > j.filament_g * 1.01 ? ` di ${weightText(j.planned_g)} previsti` : '';
-const usageText = ({ seconds, grams }) => [hoursText(seconds), weightText(grams), euroText(costOf(grams))].join(' &bull; ');
+const plannedNote = j => usageKnown(j) && j.planned_g > j.filament_g * 1.01 ? `, usati ${weightText(j.filament_g)}` : '';
+const usageText = ({ seconds, grams, cost }) => [hoursText(seconds), weightText(grams), euroText(cost)].join(' &bull; ');
 
 const isMulticolor = j => j.filaments.length > 1;
 const changesText = j => j.filament_changes === 1 ? '1 cambio' : `${j.filament_changes} cambi`;
 
-const infillText = j => hasValue(j.infill_density) && hasValue(j.infill_pattern)
+// Without any infill its pattern means nothing
+const infillText = j => hasValue(j.infill_density) && hasValue(j.infill_pattern) && parseFloat(j.infill_density) > 0
     ? `${withUnit(j.infill_density, '')} (${textOf(j.infill_pattern)})`
     : withUnit(j.infill_density, '');
 
 // The slots of a multicolor print can have different temperatures, as in "220/230"
 const temperaturesText = j => hasValue(j.nozzle_temp) || hasValue(j.bed_temp)
-    ? `${withUnit(j.nozzle_temp, '°')} &bull; ${withUnit(j.bed_temp, '°')}`
+    ? `${withUnit(j.nozzle_temp, '°')} / ${withUnit(j.bed_temp, '°')}`
     : 'N/D';
 
 const withFirstLayer = (value, firstLayer, unit) => hasValue(value) && hasValue(firstLayer)

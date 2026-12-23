@@ -24,7 +24,7 @@ namespace SparkXPrintConsole
     /// <summary>What the printer needs every so many hours of print. The page counts the hours, from the history.</summary>
     public static class MaintenancePlan
     {
-        private const string PlanFile = "maintenance.json";
+        public const string PlanFile = "maintenance.json";
 
         /// <summary>The plan of the user, or one to start from.</summary>
         public static List<MaintenanceTask> Load() => UserData.ReadJson<List<MaintenanceTask>>(PlanFile) ?? CreateFirstPlan();

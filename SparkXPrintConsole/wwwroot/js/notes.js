@@ -37,10 +37,14 @@ function confirmNote({ jobKey, text, error }) {
     refreshInspector();
 }
 
-function updateArchiveRow() {
+// What the settings tell about the data of the console
+function updateDataRows() {
     const count = archivedJobs().length;
     byId('archiveRow').hidden = count === 0;
     byId('archiveText').textContent = `In archivio, perché non più nello storico della stampante: ${jobsText(count)}`;
+    byId('priceSummary').textContent = priceSummary();
+    const last = lastBackup > 0 ? `, l'ultima ${nearTimeText(new Date(lastBackup * 1000))}` : '';
+    byId('backupText').textContent = `Copia di sicurezza: una al giorno${last}`;
 }
 
 function deleteCurrentJob() {

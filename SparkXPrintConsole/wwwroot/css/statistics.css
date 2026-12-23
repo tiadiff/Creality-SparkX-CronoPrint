@@ -1,66 +1,30 @@
 /* STATISTICS */
 
-/* VIEW 4: STATISTICS */
-.stats-view .stats-container {
+.stats-view .stats {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     align-items: start;
-    gap: 1rem;
+    gap: 14px;
 }
 
-.stats-panel {
+.panel {
     min-width: 0;
-    background: var(--bg-surface);
+    padding: 16px 20px 18px;
     border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 1rem 1.35rem;
+    border-radius: var(--radius-large);
+    background: var(--bg-surface);
 }
 
-.stats-panel.wide {
+.panel.wide {
     grid-column: 1 / -1;
 }
 
-.stats-panel > .spec-block-title:first-child {
+.panel > .section-title:first-child {
     margin-top: 0;
 }
 
-.stats-panel > .btn {
+.panel > .btn {
     margin-top: 0.75rem;
-    font-size: 13px;
-}
-
-.stats-panel .analysis-box {
-    margin-top: 0.75rem;
-}
-
-.stats-note {
-    font-size: 13px;
-    color: var(--fg-muted);
-}
-
-.job-link {
-    text-decoration: underline;
-    text-underline-offset: 2px;
-}
-
-.job-link:hover {
-    color: var(--green-bright);
-}
-
-.chart-legend {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.15rem 1.25rem;
-    font-size: 13px;
-    color: var(--fg-muted);
-}
-
-.chart-legend .chart-average {
-    margin-left: auto;
-}
-
-.chart-legend .color-dot {
-    margin-right: 6px;
 }
 
 .fill-completed {
@@ -68,124 +32,312 @@
 }
 
 .fill-cancelled {
-    background: #f59e0b;
+    background: var(--amber);
 }
+
+.legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.15rem 1.25rem;
+    color: var(--fg-muted);
+    font-size: 13px;
+}
+
+.legend .dot {
+    margin-right: 6px;
+    box-shadow: none;
+}
+
+.legend .legend-end {
+    margin-left: auto;
+}
+
+/* ---------- Columns over the time ---------- */
 
 /* The axis stays in the left padding, the dates in the bottom one */
 .chart {
-    padding: 1rem 0.75rem 1.75rem 3.5rem;
-    font-family: var(--font-mono);
-    font-size: 11px;
+    padding: 1rem 0.5rem 1.75rem 3.25rem;
     color: var(--fg-muted);
+    font-size: 12px;
 }
 
 .chart-plot {
     position: relative;
-    height: 200px;
     display: flex;
+    height: 210px;
 }
 
 .chart-line {
     position: absolute;
-    left: 0;
     right: 0;
-    border-top: 1px solid var(--border);
+    left: 0;
+    border-top: 1px solid var(--border-faint);
+}
+
+.chart-line:first-child {
+    border-color: var(--border-strong);
 }
 
 .chart-line span {
     position: absolute;
     right: 100%;
+    padding-right: 10px;
     transform: translateY(-50%);
-    padding-right: 8px;
     white-space: nowrap;
 }
 
 .chart-column {
     position: relative;
-    flex: 1 1 0;
     display: flex;
+    flex: 1 1 0;
     flex-direction: column;
     align-items: center;
     justify-content: flex-end;
 }
 
-.chart-bar {
-    width: 76%;
-    max-width: 56px;
+.chart-column:hover {
+    background: color-mix(in srgb, var(--fg-muted) 12%, transparent);
 }
 
-.chart-column:hover {
-    background: rgba(148, 163, 184, 0.12);
+.chart-bar {
+    width: 72%;
+    max-width: 52px;
+}
+
+/* The upper one of the two parts, whichever it is */
+.chart-bar:nth-child(1 of :not(.is-empty)) {
+    border-radius: 4px 4px 0 0;
 }
 
 .chart-label {
     position: absolute;
     top: 100%;
     left: 50%;
+    padding-top: 7px;
     transform: translateX(-50%);
-    padding-top: 6px;
     white-space: nowrap;
 }
 
-.stats-table thead {
-    position: static;
-    background: none;
+/* ---------- Calendar: a square for every day, a column for every week ---------- */
+
+.calendar {
+    --square: 13px;
+    --gap: 3px;
+    display: grid;
+    grid-template-rows: 18px repeat(7, var(--square));
+    grid-template-columns: 30px;
+    grid-auto-columns: minmax(var(--square), 1fr);
+    grid-auto-flow: column;
+    gap: var(--gap);
+    margin-top: 0.75rem;
+    color: var(--fg-muted);
+    font-size: 11.5px;
+    line-height: 1;
 }
 
-.stats-table th {
-    font-size: 11px;
+.calendar-weekday {
+    align-self: center;
 }
 
-.stats-table th,
-.stats-table td {
-    padding: 6px;
+.calendar-month {
+    white-space: nowrap;
 }
 
-.stats-table th:not(:first-child),
-.stats-table td:not(:first-child) {
+.calendar-day,
+.calendar-scale i {
+    border-radius: 3px;
+    background: var(--bg-hover);
+}
+
+.calendar-day[data-level="1"],
+.calendar-scale i:nth-of-type(2) {
+    background: color-mix(in srgb, var(--green) 30%, var(--bg-surface));
+}
+
+.calendar-day[data-level="2"],
+.calendar-scale i:nth-of-type(3) {
+    background: color-mix(in srgb, var(--green) 52%, var(--bg-surface));
+}
+
+.calendar-day[data-level="3"],
+.calendar-scale i:nth-of-type(4) {
+    background: color-mix(in srgb, var(--green) 76%, var(--bg-surface));
+}
+
+.calendar-day[data-level="4"],
+.calendar-scale i:nth-of-type(5) {
+    background: var(--green);
+}
+
+.calendar-day:hover {
+    outline: 2px solid var(--fg-muted);
+}
+
+.calendar-scale {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
+}
+
+.calendar-scale i {
+    width: 12px;
+    height: 12px;
+}
+
+/* ---------- Two parts of a whole, with the bar that shows them ---------- */
+
+.share-cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin: 12px 0;
+}
+
+.share-card {
+    padding: 10px 14px 11px;
+    border-radius: 10px;
+    background: var(--state-subtle);
+}
+
+.share-card.waste {
+    --state-subtle: var(--amber-subtle);
+    --state-bright: var(--amber-bright);
+}
+
+.share-title {
+    color: var(--state-bright);
+    font-size: 12.5px;
+    font-weight: 600;
+}
+
+.share-amount {
+    color: var(--fg-strong);
+    font-size: 19px;
+    font-weight: 700;
+}
+
+.share-amount small {
+    color: var(--fg-muted);
+    font-size: 13.5px;
+    font-weight: 500;
+}
+
+.share-note {
+    color: var(--fg-muted);
+    font-size: 12.5px;
+}
+
+.part-row {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    padding: 6px 0;
+    border-bottom: 1px solid var(--border-faint);
+    font-size: 13px;
+}
+
+.part-row:last-child {
+    border-bottom: none;
+}
+
+.part-row .dot {
+    box-shadow: none;
+}
+
+.part-name {
+    flex: 1;
+    min-width: 0;
+    color: var(--fg-primary);
+}
+
+.part-name small {
+    display: block;
+    color: var(--fg-faint);
+    font-size: 12px;
+}
+
+.part-amount {
+    color: var(--fg-muted);
     text-align: right;
-    font-family: var(--font-mono);
 }
 
-.stats-table th:first-child,
-.stats-table td:first-child {
+.part-amount strong {
+    color: var(--fg-strong);
+    font-weight: 600;
+}
+
+.analysis-box {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-top: 0.75rem;
+    padding: 10px 14px;
+    border-radius: 10px;
+    background: var(--bg-elevated);
+    color: var(--fg-muted);
+    font-size: 13px;
+}
+
+.analysis-box .error-text {
+    color: var(--amber-bright);
+}
+
+/* ---------- Rankings ---------- */
+
+.ranking th,
+.ranking td {
+    padding: 7px 8px;
+}
+
+.ranking th {
+    border-bottom: 1px solid var(--border);
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+}
+
+.ranking th:not(:first-child),
+.ranking td:not(:first-child) {
+    text-align: right;
+}
+
+.ranking th:first-child,
+.ranking td:first-child {
     width: 100%;
     padding-left: 0;
     white-space: normal;
     overflow-wrap: anywhere;
 }
 
-.stats-table th:last-child,
-.stats-table td:last-child {
+.ranking th:last-child,
+.ranking td:last-child {
     padding-right: 0;
 }
 
-.stats-table .color-dot,
-.spool-name .color-dot {
+.ranking td:first-child {
+    color: var(--fg-strong);
+    font-weight: 500;
+}
+
+.ranking .dot {
     margin-right: 8px;
 }
 
-.ranking-code {
-    font-family: var(--font-mono);
-    font-size: 11px;
-    color: var(--fg-faint);
+.ranking .level-bar {
+    margin-top: 5px;
 }
 
-.ranking-bar {
-    height: 4px;
-    margin-top: 4px;
-    border-radius: 2px;
-    background: var(--border-faint);
-    overflow: hidden;
+.ranking tr[data-pick]:hover td {
+    background: var(--bg-elevated);
 }
 
-.ranking-bar div {
-    height: 100%;
-    background: var(--green);
-}
-
-@media screen and (max-width: 1000px) {
-    .stats-view .stats-container {
+@media screen and (max-width: 1040px) {
+    .stats-view .stats {
         grid-template-columns: minmax(0, 1fr);
+    }
+
+    .calendar-panel {
+        overflow-x: auto;
     }
 }

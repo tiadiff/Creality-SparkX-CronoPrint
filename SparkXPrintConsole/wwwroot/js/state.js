@@ -5,7 +5,8 @@ let shownJobs = []; // What the filters keep, in the chosen order
 let searchTexts = new Map(); // What the search box looks into, by key of the job
 let currentStatusFilter = 'all';
 let currentView = 'list';
-let costPerKg = 20.0;
+let costPerKg = 20.0; // Euro, for the filaments without a price of their own
+let filamentPrices = new Map(); // The others, by the name of the filament
 let printerIp = '192.168.78.50';
 let printerPort = 7125;
 let pollInterval = 3;
@@ -26,6 +27,7 @@ let maintenanceError = null; // Why the console cannot read it
 let spools = []; // The ones in use, with the filament that was on them at a given time
 let spoolsError = null;
 let dataFolder = ''; // Where the console keeps its files
+let lastBackup = 0; // When it made the last daily copy of them, 0 when there is none
 
 const byId = id => document.getElementById(id);
 

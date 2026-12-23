@@ -47,6 +47,9 @@ namespace SparkXPrintConsole
         /// </summary>
         private string? _settingsError = null;
 
+        /// <summary>To be shown by the page when it opens again.</summary>
+        private string? _noticeAfterReload = null;
+
         /// <summary>Address of the poll that is waiting for its answer.</summary>
         private (string ip, int port)? _pollInFlight = null;
         private int _consecutivePollFailures = 0;
@@ -69,16 +72,16 @@ namespace SparkXPrintConsole
         private readonly System.Windows.Forms.Timer _noteTimer = new() { Interval = 400 };
 
         private (string ip, int port) PrinterAddress => (_settings.PrinterIp, _settings.PrinterPort);
+        private bool IsLightTheme => _settings.Theme == "light";
 
         public MainForm()
         {
             InitializeComponent();
-            ApplyDarkTitleBar();
             _desktop = new DesktopStatus(this);
             this.FormClosed += (s, e) => _desktop.Dispose();
             LoadSettings();
+            ApplyTheme();
 
-            _pollTimer.Interval = Math.Max(1000, _settings.PollIntervalSeconds * 1000);
             _pollTimer.Tick += async (s, e) => await PollLiveStatusAsync();
 
             _noteTimer.Tick += (s, e) => SaveNotes();
@@ -92,7 +95,6 @@ namespace SparkXPrintConsole
             this.MinimumSize = FitToScreen(1000, 650);
             this.Size = FitToScreen(1400, 900);
             this.StartPosition = FormStartPosition.CenterScreen;
-            this.BackColor = Color.FromArgb(7, 9, 12);
 
             this.Load += async (s, e) => await OpenPageAsync();
         }
@@ -107,11 +109,13 @@ namespace SparkXPrintConsole
                 Math.Min((int)(height * scale), available.Height));
         }
 
-        private void ApplyDarkTitleBar()
+        /// <summary>What is around the page. The page has its own colors: these are its background, --bg-base in base.css.</summary>
+        private void ApplyTheme()
         {
+            this.BackColor = IsLightTheme ? Color.FromArgb(241, 244, 248) : Color.FromArgb(11, 13, 17);
             try
             {
-                int darkMode = 1;
+                int darkMode = IsLightTheme ? 0 : 1;
                 DwmSetWindowAttribute(this.Handle, DWMWA_USE_IMMERSIVE_DARK_MODE, ref darkMode, sizeof(int));
             }
             catch { }

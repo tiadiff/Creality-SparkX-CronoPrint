@@ -67,7 +67,7 @@ function findField({ dataset }) {
 
 function fieldHtml(list, index, name, attributes) {
     const { items, fields } = LISTS[list];
-    return `<input class="form-input" data-list="${list}" data-index="${index}" data-field="${name}" value="${escapeHtml(fields[name].show(items()[index]))}"
+    return `<input class="field" data-list="${list}" data-index="${index}" data-field="${name}" value="${escapeHtml(fields[name].show(items()[index]))}"
         onfocus="enterField(this)" onchange="changeField(this)" onblur="leaveField(this)" ${attributes}>`;
 }
 
@@ -111,7 +111,14 @@ function leaveField(input) {
 // The rows of a list. Without its file there are none: saving would write over what could not be read
 function listRows(error, rows, emptyText) {
     if (error) return `<div class="form-message error">${escapeHtml(error)} Sistema o elimina quel file, poi riapri la console.</div>`;
-    return rows.join('') || `<div class="task-row stats-note">${emptyText}</div>`;
+    return rows.join('') || `<p class="task-row hint">${emptyText}</p>`;
+}
+
+// On the button of the page that opens the list, how many of its items need the user
+function showDue(buttonId, countId, count) {
+    byId(buttonId).classList.toggle('btn-warning', count > 0);
+    byId(countId).textContent = count;
+    byId(countId).hidden = count === 0;
 }
 
 // How much of a print came after a given time. Its pauses are taken as earlier: the spool is changed during one of them

@@ -12,7 +12,7 @@ namespace SparkXPrintConsole
         private static readonly ConcurrentDictionary<string, PrintJob> ActiveFiles = new();
         private static readonly ConcurrentDictionary<string, bool> ActiveFileRequests = new();
 
-        public static async Task<LivePrinterStatus> GetLiveStatusAsync(string ip, int port, double costPerKg)
+        public static async Task<LivePrinterStatus> GetLiveStatusAsync(string ip, int port)
         {
             try
             {
@@ -20,7 +20,7 @@ namespace SparkXPrintConsole
                     $"http://{ip}:{port}/printer/objects/query?print_stats&extruder&heater_bed&virtual_sdcard&idle_timeout&display_status",
                     LiveTimeout);
                 using var doc = JsonDocument.Parse(json);
-                return ReadLiveStatus(ip, port, costPerKg, doc.RootElement.GetProperty("result").GetProperty("status"));
+                return ReadLiveStatus(ip, port, doc.RootElement.GetProperty("result").GetProperty("status"));
             }
             catch
             {
@@ -28,7 +28,7 @@ namespace SparkXPrintConsole
             }
         }
 
-        private static LivePrinterStatus ReadLiveStatus(string ip, int port, double costPerKg, JsonElement objects)
+        private static LivePrinterStatus ReadLiveStatus(string ip, int port, JsonElement objects)
         {
             var printStats = GetValue(objects, "print_stats");
             var layers = GetValue(printStats, "info");
@@ -83,7 +83,7 @@ namespace SparkXPrintConsole
             var extrudedM = Math.Max(GetNumber(printStats, "filament_used"), 0.0) / 1000.0;
             status.FilamentUsedM = Math.Round(extrudedM, 2);
             status.FilamentUsedG = Math.Round(extrudedM * (file?.GramsPerMeter ?? PrintJob.DefaultGramsPerMeter), 1);
-            if (file != null) ApplyPlan(status, file, costPerKg);
+            if (file != null) ApplyPlan(status, file);
 
             // The display follows the time, when the slicer writes it in the file, and the card only the bytes that were read
             var displayProgress = GetNumber(display, "progress");
@@ -92,10 +92,10 @@ namespace SparkXPrintConsole
         }
 
         /// <summary>Adds the plan of the slicer for the whole file, next to what was extruded up to now.</summary>
-        private static void ApplyPlan(LivePrinterStatus status, PrintJob file, double costPerKg)
+        private static void ApplyPlan(LivePrinterStatus status, PrintJob file)
         {
             var plan = file.Copy();
-            SetUsage(plan, file.PlannedG, file.PlannedG / file.GramsPerMeter, costPerKg, LoadFeatureBreakdownCache());
+            SetUsage(plan, file.PlannedG, file.PlannedG / file.GramsPerMeter, LoadFeatureBreakdownCache());
             status.Filaments = plan.Filaments;
             status.IsMulticolor = plan.IsMulticolor;
             status.FilamentChanges = plan.FilamentChanges;

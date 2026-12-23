@@ -5,7 +5,6 @@ let testedAddress = '';
 function openSettings() {
     byId('cfgIp').value = printerIp;
     byId('cfgPort').value = printerPort;
-    byId('cfgCost').value = costPerKg.toFixed(2);
     byId('cfgPoll').value = pollInterval;
     byId('cfgNotify').checked = notifyPrintEvents;
     byId('dataFolderText').innerHTML = escapeHtml(dataFolder).replaceAll('\\', '\\<wbr>'); // It wraps between two folders
@@ -55,12 +54,6 @@ function saveSettings() {
     const connection = readConnectionFields();
     if (!connection) return;
 
-    const cost = parseRate(byId('cfgCost').value);
-    if (!(cost > 0)) {
-        rejectField('cfgCost', 'Tariffa non valida: scrivi un valore maggiore di zero.');
-        return;
-    }
-
     const poll = Number(byId('cfgPoll').value);
     if (!Number.isInteger(poll) || poll < 1 || poll > 60) {
         rejectField('cfgPoll', 'Intervallo non valido: scrivi un numero intero di secondi tra 1 e 60.');
@@ -70,21 +63,24 @@ function saveSettings() {
     closeOverlay();
     sendToHost('save_settings', {
         ...connection,
-        costPerKg: cost,
         pollInterval: poll,
         notifyPrintEvents: byId('cfgNotify').checked
     });
 }
 
-const parseRate = text => Math.round(parseFloat(text) * 100) / 100;
+// ---------- Theme ----------
 
-function recalculateCost(newCost) {
-    const rate = parseRate(newCost);
-    const isValid = rate > 0;
-    if (isValid) costPerKg = rate;
-    byId('costPerKgInput').value = costPerKg.toFixed(2);
-    if (!isValid) return;
+const isLightTheme = () => document.documentElement.classList.contains('light');
 
-    renderAll();
-    sendToHost('cost_changed', { costPerKg });
+function showThemeButton() {
+    const button = byId('btnTheme');
+    button.innerHTML = icon(isLightTheme() ? 'moon' : 'sun');
+    button.title = isLightTheme() ? 'Passa al tema scuro' : 'Passa al tema chiaro';
+    button.ariaLabel = button.title;
+}
+
+function toggleTheme() {
+    document.documentElement.classList.toggle('light');
+    showThemeButton();
+    sendToHost('theme_changed', { theme: isLightTheme() ? 'light' : 'dark' });
 }

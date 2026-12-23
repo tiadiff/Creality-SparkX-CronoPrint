@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 
 namespace SparkXPrintConsole
 {
@@ -90,9 +91,6 @@ namespace SparkXPrintConsole
 
         [JsonPropertyName("filament_g")]
         public double FilamentG { get; set; }
-
-        [JsonPropertyName("filament_cost_eur")]
-        public double FilamentCostEur { get; set; }
 
         /// <summary>False when nothing is known about the usage: the job was never closed, or another one includes it.</summary>
         [JsonPropertyName("usage_recorded")]
@@ -261,6 +259,22 @@ namespace SparkXPrintConsole
         [JsonPropertyName("type")]
         public string Type { get; set; } = "N/D";
 
+        /// <summary>
+        /// Without what the slicer adds: "PLA RED @SPARKX i7" and "PLA RED(vase.3mf)" are "PLA RED". The same rule is in
+        /// filaments.js.
+        /// </summary>
+        [JsonIgnore]
+        public string ShortName
+        {
+            get
+            {
+                var name = new[] { Name, Type }.FirstOrDefault(text => text is not ("" or "N/D")) ?? "Filamento sconosciuto";
+                var shortName = Regex.Replace(name, @"\s*@.*$", "");
+                shortName = Regex.Replace(shortName, @"\s*\(.*\.3mf\)$", "", RegexOptions.IgnoreCase);
+                return shortName.Length > 0 ? shortName : name;
+            }
+        }
+
         /// <summary>Weight given by the slicer to this slot for the whole file.</summary>
         [JsonPropertyName("planned_g")]
         public double PlannedG { get; set; }
@@ -270,9 +284,6 @@ namespace SparkXPrintConsole
 
         [JsonPropertyName("used_m")]
         public double UsedM { get; set; }
-
-        [JsonPropertyName("cost_eur")]
-        public double CostEur { get; set; }
 
         [JsonPropertyName("pct")]
         public double Pct { get; set; }

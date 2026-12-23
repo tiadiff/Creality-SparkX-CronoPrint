@@ -72,10 +72,10 @@ function spoolRow({ filament }, index) {
         <div class="task-row" data-spool>
             <div class="task-line">
                 <span class="spool-name">${filamentHtml(filament)}</span>
-                <button type="button" class="btn" onclick="renewSpool(${index})" title="Il conto riparte da una bobina piena">Nuova bobina</button>
-                <button type="button" class="drawer-close" onclick="deleteSpool(${index})" aria-label="Togli la bobina" title="Togli la bobina">&times;</button>
+                <button type="button" class="btn" onclick="renewSpool(${index})" title="Il conto riparte da una bobina piena">${icon('sync')}Nuova bobina</button>
+                <button type="button" class="btn btn-icon" onclick="deleteSpool(${index})" aria-label="Togli la bobina" title="Togli la bobina">${icon('trash')}</button>
             </div>
-            <div class="ranking-bar"><div></div></div>
+            <div class="level-bar"><div></div></div>
             <div class="task-line">
                 <label><span class="task-state">Restano circa</span>${field('left', 'type="number" min="0" step="10"')}g</label>
                 <label><span class="spool-start"></span>${field('since', `type="datetime-local" min="${FIRST_DAY}T00:00" max="${today()}T23:59"`)}</label>
@@ -91,8 +91,7 @@ function refreshSpools() {
     const describe = ({ filament, left }) => `${filamentText(filament)} (restano ${aboutGrams(left)})`;
 
     const button = byId('btnSpools');
-    button.classList.toggle('btn-amber', low.length > 0);
-    button.textContent = low.length > 0 ? `Bobine (${low.length})` : 'Bobine';
+    showDue('btnSpools', 'spoolsDue', low.length);
     if (low.length > 0) button.title = `Da controllare: ${low.map(describe).join(', ')}`;
     else if (states.length > 0) button.title = `La più vuota: ${describe(emptiestFirst[0])}`;
     else button.title = 'Quanto filamento resta sulle bobine in uso';
@@ -100,7 +99,7 @@ function refreshSpools() {
     byId('spoolList').querySelectorAll('[data-spool]').forEach((row, index) => {
         const { grams, left, isLow } = states[index];
         row.classList.toggle('due', isLow);
-        row.querySelector('.ranking-bar div').style.width = `${left / Math.max(grams, FULL_SPOOL_G) * 100}%`;
+        row.querySelector('.level-bar div').style.width = `${left / Math.max(grams, FULL_SPOOL_G) * 100}%`;
         row.querySelector('.spool-start').textContent = `Erano ${Math.round(grams)} g il`;
         for (const input of row.querySelectorAll('input')) {
             if (input !== document.activeElement) input.value = findField(input).show(spools[index]);
@@ -117,7 +116,7 @@ function showShortSpools(shortSpools) {
 
     const warningText = states => states.map(({ filament, needed, left }) =>
         `${filamentText(filament)} potrebbe non bastare: ne servono ancora ${aboutGrams(needed)}, ne restano ${aboutGrams(left)}`).join('\n');
-    byId('liveSpoolWarning').textContent = warningText(shortSpools);
+    byId('liveSpoolText').textContent = warningText(shortSpools);
     byId('liveSpoolWarning').hidden = shortSpools.length === 0;
 
     const newOnes = shortSpools.filter(({ filament }) => !toldSpools.has(filament));

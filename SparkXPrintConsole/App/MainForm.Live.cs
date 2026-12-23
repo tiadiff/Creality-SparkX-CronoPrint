@@ -3,6 +3,12 @@ namespace SparkXPrintConsole
     // The live status of the printer, and the notifications of Windows about the print in progress
     public partial class MainForm
     {
+        private void StartPolling()
+        {
+            _pollTimer.Interval = Math.Max(1000, _settings.PollIntervalSeconds * 1000);
+            _pollTimer.Start();
+        }
+
         private async Task PollLiveStatusAsync()
         {
             var address = PrinterAddress;
@@ -11,7 +17,7 @@ namespace SparkXPrintConsole
             _pollInFlight = address;
             try
             {
-                var status = await PrinterService.GetLiveStatusAsync(address.ip, address.port, _settings.CostPerKg);
+                var status = await PrinterService.GetLiveStatusAsync(address.ip, address.port);
                 // The address changed while waiting: this answer is about the previous one
                 if (address == PrinterAddress) ShowLiveStatus(status);
             }
@@ -89,7 +95,7 @@ namespace SparkXPrintConsole
             else if (endedJob != null && (endedJob.UsageRecorded || isHistoryFinal))
             {
                 _runningJob = null;
-                if (_settings.NotifyPrintEvents) _desktop.NotifyPrintEnd(endedJob);
+                if (_settings.NotifyPrintEvents) _desktop.NotifyPrintEnd(endedJob, _settings.GetCost(endedJob));
             }
 
             _runningJob = _currentJobs.FirstOrDefault(job => job.Status == "in_progress") ?? _runningJob;

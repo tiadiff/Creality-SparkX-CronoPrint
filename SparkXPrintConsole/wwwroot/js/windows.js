@@ -1,12 +1,15 @@
 // OVERLAYS: DRAWER, CAMERA, SETTINGS, MAINTENANCE AND SPOOLS
 
 let openOverlayId = null;
+let overlayBehind = null; // The window to go back to, that stays as the user left it
 let focusBeforeOverlay = null;
 
-function showOverlay(id) {
-    closeOverlay();
+function showOverlay(id, { isOver = false } = {}) {
+    const behind = isOver ? openOverlayId : null;
+    hideOverlay();
+    overlayBehind = behind;
     openOverlayId = id;
-    focusBeforeOverlay = document.activeElement;
+    if (!behind) focusBeforeOverlay = document.activeElement;
     holdNotices(true);
     document.querySelector('.console-root').inert = true;
     const root = document.documentElement;
@@ -18,9 +21,8 @@ function showOverlay(id) {
     overlay.querySelector('input, [tabindex]').focus();
 }
 
-function closeOverlay() {
+function hideOverlay() {
     if (!openOverlayId) return;
-    const isInspector = openOverlayId === 'inspectorDrawer';
     if (openOverlayId === 'cameraModal') setFrameUrl('cameraModalFrame', 'about:blank');
 
     document.activeElement.blur(); // What was being written in a field counts
@@ -29,7 +31,15 @@ function closeOverlay() {
     holdNotices(false);
     document.documentElement.classList.remove('overlay-open');
     document.querySelector('.console-root').inert = false;
-    if (isInspector) returnFromInspector();
+}
+
+function closeOverlay() {
+    if (!openOverlayId) return;
+    const isInspector = openOverlayId === 'inspectorDrawer';
+    const behind = overlayBehind;
+    hideOverlay();
+    if (behind) showOverlay(behind);
+    else if (isInspector) returnFromInspector();
     else focusBeforeOverlay.focus({ preventScroll: true });
 }
 

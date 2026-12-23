@@ -38,7 +38,7 @@ namespace SparkXPrintConsole
                 // Not a ".local" name: it would be searched in the network first, and the page would show two seconds later
                 webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
                     "sparkx.example", wwwroot, CoreWebView2HostResourceAccessKind.Allow);
-                webView.CoreWebView2.Navigate("http://sparkx.example/index.html");
+                OpenPage();
             }
             catch (Exception ex)
             {
@@ -46,6 +46,10 @@ namespace SparkXPrintConsole
                 MessageBox.Show(this, $"Inizializzazione WebView2 fallita: {ex.Message}", "Errore", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
         }
+
+        /// <summary>From the beginning: everything it needs comes when it has loaded. The theme is there before anything is drawn.</summary>
+        private void OpenPage() =>
+            _webView?.CoreWebView2?.Navigate($"http://sparkx.example/index.html?theme={(IsLightTheme ? "light" : "dark")}");
 
         /// <summary>Without its processes the page would stay empty, while the console goes on.</summary>
         private async Task RecoverPageAsync(WebView2 webView, CoreWebView2ProcessFailedEventArgs failure)
@@ -110,6 +114,7 @@ namespace SparkXPrintConsole
                 notes,
                 notesError,
                 costPerKg = _settings.CostPerKg,
+                filamentPrices = _settings.FilamentPrices,
                 printerIp = _settings.PrinterIp,
                 printerPort = _settings.PrinterPort,
                 pollInterval = _settings.PollIntervalSeconds,
@@ -123,12 +128,14 @@ namespace SparkXPrintConsole
             };
             PostJsonToWeb(initPayload);
             if (_settingsError != null) PostNotice(_settingsError, "error", "settings");
+            PostNotice(_noticeAfterReload);
+            _noticeAfterReload = null;
 
             // 2. Start polling timer for live print telemetries
-            _pollTimer.Start();
+            StartPolling();
 
-            // 3. Read the live status and trigger the initial background sync
-            await Task.WhenAll(PollLiveStatusAsync(), SyncWithPrinterAsync());
+            // 3. Read the live status, trigger the initial background sync and make the copy of the day
+            await Task.WhenAll(PollLiveStatusAsync(), SyncWithPrinterAsync(), SaveDailyBackupAsync());
         }
 
         private void PostSettings()
@@ -137,6 +144,7 @@ namespace SparkXPrintConsole
             {
                 type = "settings_updated",
                 costPerKg = _settings.CostPerKg,
+                filamentPrices = _settings.FilamentPrices,
                 printerIp = _settings.PrinterIp,
                 printerPort = _settings.PrinterPort,
                 pollInterval = _settings.PollIntervalSeconds,

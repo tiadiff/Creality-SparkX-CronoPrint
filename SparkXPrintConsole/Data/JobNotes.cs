@@ -17,7 +17,7 @@ namespace SparkXPrintConsole
             public bool IsAbout(PrintJob job) => new JobIdentity(JobId, Filename, Timestamp).IsStill(job.Identity);
         }
 
-        private const string NotesFile = "job_notes.json";
+        public const string NotesFile = "job_notes.json";
 
         /// <summary>Notes about the given jobs, by the key of the job.</summary>
         public static Dictionary<string, string> Find(IEnumerable<PrintJob> jobs)

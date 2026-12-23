@@ -1,143 +1,140 @@
 // VIEWS: LIST, GALLERY AND TABLE
 
+// The print in progress has a place of its own, above every view
 function emptyMessage() {
-    if (allJobs.length > 0) return 'NESSUN RECORD CORRISPONDENTE';
-    return isSyncing ? 'LETTURA DELLO STORICO IN CORSO...' : 'NESSUNA STAMPA NELLO STORICO';
+    if (activeFilters().length > 0) {
+        return `${icon('search')}Nessun lavoro corrisponde ai filtri.<button type="button" class="text-button" onclick="clearFilters()">Azzera filtri</button>`;
+    }
+    if (isSyncing) return `${icon('sync')}Lettura dello storico in corso…`;
+    return `${icon('cube')}${getLivePrint() ? 'Quella in corso è la prima stampa: le altre compariranno qui.' : 'Nessuna stampa nello storico.'}`;
 }
 
-const specLine = (label, html, css = '') =>
-    `<div class="spec-line"><span class="spec-label">${label}</span><span class="spec-val ${css}">${html}</span></div>`;
+const emptyView = () => `<div class="empty-view">${emptyMessage()}</div>`;
 
-function feedRow(j, isLive = false) {
-    const shown = displayOf(j, isLive);
+const monthOf = j => dayOf(j).slice(0, 7);
+
+// In the order of the dates every month has a title, with its totals
+function withMonths(jobs, htmlOf, titleOf) {
+    const months = Map.groupBy(jobs, monthOf);
+    if (months.size < 2 || !byId('sortSelect').value.startsWith('date')) return jobs.map(htmlOf);
+    return [...months].flatMap(([month, sameMonth]) => {
+        const totals = totalsOf(sameMonth);
+        return [
+            titleOf(month ? monthText(month) : 'Senza data', `${jobsText(totals.jobs)} &bull; ${usageText(totals)}`),
+            ...sameMonth.map(htmlOf)
+        ];
+    });
+}
+
+const monthTitle = (name, totals) => `<h2 class="month-title">${name}<span>${totals}</span></h2>`;
+
+// The name of the printer is the same for every profile: "0.20mm Standard @SPARKX i7 0.4" is "0.20mm Standard"
+const profileText = j => textOf(j.print_profile).replace(/\s*@.*$/, '');
+
+const spec = (label, html) => `<div><dt>${label}</dt><dd>${html}</dd></div>`;
+
+function jobRow(j) {
     const name = escapeHtml(j.project_name);
-    const profile = !isLive && hasValue(j.print_profile) ? j.print_profile : j.filename;
-    const delta = !isLive && j.delta_str
-        ? `<span class="metric-delta ${j.delta_pct > 5 ? 'slower' : ''}" title="Rispetto alla stima dello slicer">(${escapeHtml(decimalText(j.delta_str))})</span>`
-        : '';
-
-    const tags = !isLive ? jobTags(j) : [
-        filamentTag(j),
-        tag('Quota Z', liveSpan('z'), 'highlight'),
-        tag('Layer', liveSpan('layer'), 'highlight'),
-        tag('Avanzamento', liveSpan('progress')),
-        hasValue(j.time_est_str) ? tag('Stima Slicer', textOf(j.time_est_str)) : ''
-    ].join('');
-    const specs = isLive ? [
-        specLine('Ugello', liveSpan('nozzle'), 'green'),
-        specLine('Piatto', liveSpan('bed'), 'green'),
-        specLine('Estruso', shown.meters)
-    ] : [
-        specLine('Pareti', textOf(j.wall_loops)),
-        specLine('Velocità', withUnit(j.outer_wall_speed, ' mm/s')),
-        specLine('Termica', temperaturesText(j)),
-        specLine('Altezza Z', withUnit(j.max_z, ' mm'))
-    ];
-    let usage = `${shown.grams} &bull; ${shown.meters}`;
-    if (isLive) usage = `${shown.grams} consumati`;
-    else if (!usageKnown(j)) usage = 'Consumo n.d.';
-
     return `
-        <div class="feed-row ${shown.css}" ${jobAttributes(j)}>
-            <div class="feed-thumb-box">${thumbnailHtml(j, 'feed-thumb-img')}</div>
+        <div class="job-row" ${jobAttributes(j)}>
+            <div class="thumb">${thumbnailHtml(j)}</div>
 
-            <div class="feed-col-primary">
-                <div class="feed-title title-with-side" title="${name}">${shown.pulse}<span class="title-text">${name}</span></div>
-                <div class="feed-file" title="${escapeHtml(j.filename)}">${escapeHtml(profile)}</div>
-                <div class="feed-tags">${tags}</div>
+            <div class="job-main">
+                <div class="job-title" title="${name}"><span class="title-text">${name}</span>${archiveMark(j)}</div>
+                <div class="job-date">${dateHtml(j)} ${idHtml(j)}</div>
+                <div class="tags">${jobTags(j)}</div>
                 ${noteLine(j)}
             </div>
 
-            <div class="feed-col-specs">${specs.join('')}</div>
+            <dl class="job-specs">
+                ${spec('Profilo', profileText(j))}
+                ${spec('Temperature', temperaturesText(j))}
+                ${spec('Velocità pareti', withUnit(j.outer_wall_speed, ' mm/s'))}
+                ${spec('Altezza', withUnit(j.max_z, ' mm'))}
+            </dl>
 
-            <div class="feed-col-metrics">
-                <div class="metric-duration">${shown.duration} ${delta}</div>
-                <div class="metric-grams">${usage}</div>
-                <div class="metric-cost">${shown.cost}</div>
+            <div class="job-usage">
+                <div class="job-duration">${durationText(j)} ${deltaHtml(j)}</div>
+                <div>${usageKnown(j) ? `${gramsText(j)} &bull; ${metersText(j)}` : 'Consumo non registrato'}</div>
+                <div class="cost">${costText(j)}</div>
             </div>
 
-            <div class="feed-col-status">
-                ${shown.badge}
-                <div class="feed-date">${shown.date}</div>
-                ${j.job_id ? `<span class="feed-job-id">#${escapeHtml(j.job_id)}</span>` : ''}
-            </div>
+            <div class="job-state">${jobBadge(j)}</div>
         </div>`;
 }
 
-function renderFeed(jobs, livePrint) {
-    const rows = jobs.map(j => feedRow(j));
-    if (livePrint) {
-        const divider = '<div class="feed-history-divider"><span>Storico Lavori Precedenti</span></div>';
-        rows.unshift(feedRow(livePrint, true), jobs.length > 0 ? divider : '');
-    }
-    redraw('feedContainer', rows.join('') || `<div class="empty-view">${emptyMessage()}</div>`);
-}
+const renderList = jobs => redraw('feedContainer', withMonths(jobs, jobRow, monthTitle).join('') || emptyView());
 
-function galleryCard(j, isLive = false) {
-    const shown = displayOf(j, isLive);
+function jobCard(j) {
     const name = escapeHtml(j.project_name);
-    const bd = j.breakdown;
     return `
-        <div class="gallery-item ${shown.css}" ${jobAttributes(j)}>
-            <div class="gallery-viewport">${thumbnailHtml(j)}${shown.badge}</div>
-            <div class="gallery-body">
-                <div class="gallery-title title-with-side" title="${name}">
-                    <span class="title-text">${name}</span>
-                    ${isMulticolor(j) ? colorDots(j) : ''}
-                </div>
-                <div class="gallery-metrics"><span>${shown.duration}</span><span class="metric-cost">${shown.cost}</span></div>
-                <div class="feed-tags">
-                    ${fileTags(j)}
-                    ${isLive ? tag('Avanzamento', liveSpan('progress')) : ''}
-                    ${bd?.has_breakdown ? `<span class="tag-pill" title="Quota di filamento finita nell&#39;oggetto">📦 ${pctText(bd.model_pct)}</span>` : ''}
-                    ${archiveTag(j)}
-                    ${noteMark(j)}
-                </div>
-                <div class="gallery-date">${shown.date}</div>
+        <div class="job-card" ${jobAttributes(j)}>
+            <div class="card-picture"><div class="thumb">${thumbnailHtml(j)}</div>${jobBadge(j)}</div>
+            <div class="card-body">
+                <div class="job-title" title="${name}"><span class="title-text">${name}</span>${noteMark(j)}${archiveMark(j)}</div>
+                <div class="card-usage"><span>${durationText(j)}</span><span>${gramsText(j)}</span><span class="cost">${costText(j)}</span></div>
+                <div class="tags">${filamentTag(j)}${fileTags(j)}</div>
+                <div class="job-date">${dateHtml(j)}</div>
             </div>
         </div>`;
 }
 
-function renderGallery(jobs, livePrint) {
-    const cards = jobs.map(j => galleryCard(j));
-    if (livePrint) cards.unshift(galleryCard(livePrint, true));
-    redraw('galleryContainer', cards.join('') || `<div class="empty-view">${emptyMessage()}</div>`);
-}
+const renderGallery = jobs => redraw('galleryContainer', withMonths(jobs, jobCard, monthTitle).join('') || emptyView());
 
-function tableRow(j, isLive = false) {
-    const shown = displayOf(j, isLive);
+const TABLE_COLUMNS = 14;
+
+function tableRow(j) {
     const supports = hasValue(j.support_label) && !j.supports_enabled ? 'No' : textOf(j.support_label);
     const pattern = hasValue(j.infill_pattern) ? `<div class="cell-pattern">${textOf(j.infill_pattern)}</div>` : '';
-    const estimate = textOf(j.time_est_str).replace(/ \d+s$/, ''); // Without seconds, like the duration
-    const material = isMulticolor(j)
-        ? `${colorDots(j)} ${j.filaments.length} Colori`
-        : textOf(j.filament_type ?? j.filaments[0]?.type);
     return `
-        <tr class="${isLive ? 'live-table-row' : ''}" ${jobAttributes(j)}>
-            <td><div class="table-thumb">${thumbnailHtml(j)}</div></td>
-            <td class="cell-title">${isLive ? '● ' : ''}${escapeHtml(j.project_name)} ${noteMark(j)} ${archiveMark(j)}</td>
-            <td>${shown.badge}</td>
-            <td class="cell-date">${isLive ? `In macchina &bull; ${liveSpan('progress')}` : shown.date}</td>
-            <td class="cell-mono">${withUnit(j.nozzle_diameter, ' mm')}</td>
-            <td class="cell-mono">${withUnit(j.layer_height, ' mm')}</td>
-            <td class="cell-mono cell-profile">${textOf(j.print_profile)}</td>
-            <td class="cell-mono">${withUnit(j.infill_density, '')}${pattern}</td>
-            <td>${supports}</td>
-            <td class="cell-duration">${shown.duration}</td>
-            <td class="cell-mono cell-estimate">${estimate}</td>
-            <td class="cell-mono">${shown.grams}</td>
-            <td class="cell-cost">${shown.cost}</td>
-            <td><span class="tag-pill green" title="${textOf(j.filament_name)}">${material}</span></td>
+        <tr ${jobAttributes(j)}>
+            <td><div class="thumb">${thumbnailHtml(j)}</div></td>
+            <td class="cell-project">${escapeHtml(j.project_name)} ${noteMark(j)} ${archiveMark(j)}</td>
+            <td>${jobBadge(j)}</td>
+            <td class="cell-date">${dateHtml(j)}</td>
+            <td class="number">${withUnit(j.nozzle_diameter, ' mm')}</td>
+            <td class="number">${withUnit(j.layer_height, ' mm')}</td>
+            <td class="cell-profile optional">${profileText(j)}</td>
+            <td>${withUnit(j.infill_density, '')}${pattern}</td>
+            <td class="optional">${supports}</td>
+            <td class="number cell-strong">${durationText(j)}</td>
+            <td class="number cell-faint optional">${withoutSeconds(textOf(j.time_est_str))}</td>
+            <td class="number">${gramsText(j)}</td>
+            <td class="number cost">${costText(j)}</td>
+            <td class="cell-filament">${filamentLabel(j) || 'N/D'}</td>
         </tr>`;
 }
 
-function renderTable(jobs, livePrint) {
-    const rows = jobs.map(j => tableRow(j));
-    if (livePrint) rows.unshift(tableRow(livePrint, true));
-    redraw('tableBody', rows.join('') || `<tr><td colspan="14" class="empty-view">${emptyMessage()}</td></tr>`);
+const monthRow = (name, totals) => `<tr class="month-row"><td colspan="${TABLE_COLUMNS}">${name}<span>${totals}</span></td></tr>`;
+
+function renderTable(jobs) {
+    redraw('tableBody', withMonths(jobs, tableRow, monthRow).join('') || `<tr><td colspan="${TABLE_COLUMNS}">${emptyView()}</td></tr>`);
+
+    const [field, direction] = byId('sortSelect').value.split('_');
+    document.querySelectorAll('th[data-sort]').forEach(header => {
+        const isSorted = header.dataset.sort === field;
+        const label = header.textContent.trim();
+        const arrow = isSorted ? icon(direction === 'asc' ? 'up' : 'down') : '';
+        if (isSorted) header.ariaSort = direction === 'asc' ? 'ascending' : 'descending';
+        else header.removeAttribute('aria-sort');
+        const button = header.querySelector('button') ?? header.appendChild(document.createElement('button'));
+        header.replaceChildren(button);
+        button.className = 'sort-button';
+        button.type = 'button';
+        button.onclick = () => sortBy(header.dataset.sort);
+        button.innerHTML = label + arrow;
+    });
 }
 
-const VIEW_RENDERERS = { list: renderFeed, gallery: renderGallery, table: renderTable, stats: renderStats };
+// The names start from the A, the rest from the highest value. The second time it is the other way round
+function sortBy(field) {
+    const directions = field === 'name' ? ['asc', 'desc'] : ['desc', 'asc'];
+    const select = byId('sortSelect');
+    select.value = `${field}_${select.value === `${field}_${directions[0]}` ? directions[1] : directions[0]}`;
+    filterJobs();
+}
+
+const VIEW_RENDERERS = { list: renderList, gallery: renderGallery, table: renderTable, stats: renderStats };
 
 function showView(mode) {
     currentView = Object.hasOwn(VIEW_RENDERERS, mode) ? mode : 'list';

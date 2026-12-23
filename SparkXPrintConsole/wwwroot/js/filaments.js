@@ -83,5 +83,5 @@ function filamentText(key) {
 function filamentHtml(key) {
     const { color } = partsOfKey(key);
     if (!color) return escapeHtml(key);
-    return `<span class="color-dot" style="background:${color};"></span>${escapeHtml(filamentText(key))} <span class="ranking-code">${color}</span>`;
+    return `<span class="dot" style="background:${color};"></span>${escapeHtml(filamentText(key))} <span class="color-code">${color}</span>`;
 }

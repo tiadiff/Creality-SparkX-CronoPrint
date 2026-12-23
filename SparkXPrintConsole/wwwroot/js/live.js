@@ -1,11 +1,16 @@
-// LIVE STATUS
+// THE PRINT IN PROGRESS
 
-// The states of the live status in which the printer is working
+// The states in which the printer is working, and the other ones that it can have
 const LIVE_STATES = {
-    printing: { css: 'in_progress', label: 'In Stampa', pill: 'STAMPA ATTIVA', badge: 'LIVE • STAMPA IN CORSO' },
-    paused: { css: 'paused', label: 'In Pausa', pill: 'IN PAUSA', badge: 'LIVE • STAMPA IN PAUSA' },
-    preparing: { css: 'preparing', label: 'In Preparazione', pill: 'IN PREPARAZIONE', badge: 'LIVE • IN PREPARAZIONE / RISCALDAMENTO' }
+    printing: { css: 'in_progress', label: 'In stampa' },
+    paused: { css: 'paused', label: 'In pausa' },
+    preparing: { css: 'preparing', label: 'In preparazione' }
 };
+const IDLE_STATES = {
+    offline: { css: 'offline', label: 'Non raggiungibile' },
+    error: { css: 'error', label: 'Errore' }
+};
+const READY_STATE = { css: 'ready', label: 'Pronta' };
 
 const baseName = path => path.split('/').pop();
 const liveState = () => LIVE_STATES[activeLiveStatus.state] ?? LIVE_STATES.printing;
@@ -44,27 +49,38 @@ function updateLiveValues() {
     const st = activeLiveStatus;
     if (!st?.is_printing) return;
 
-    const temperature = (value, target) => `${fixed(value, 1)}° / ${fixed(target, 0)}°`;
     const progress = Math.min(100, st.progress_pct).toFixed(1);
+    const [percent, decimals] = progress.split('.');
+    // "domani alle 03:10", or only the time for today
+    const [, endDay = 'oggi', endTime] = (st.end_time_str || '').match(/^(?:(.+) alle )?(.+)$/) ?? [];
     const values = {
         duration: st.print_duration_str,
+        remaining: st.remaining_str || 'N/D',
+        end: st.end_time_str || 'N/D',
+        endTime,
+        endDay,
+        percent,
+        decimals: `,${decimals}%`,
+        layer: st.current_layer,
+        layers: `di ${st.total_layers}`,
         z: `${fixed(st.current_z, 2)} mm`,
-        layer: st.total_layers > 0 ? `${st.current_layer} / ${st.total_layers}` : 'N/D',
-        progress: pctText(progress),
         grams: `${fixed(st.filament_used_g, 1)} g`,
         meters: `${fixed(st.filament_used_m, 2)} m`,
-        cost: euroText(costOf(st.filament_used_g)),
-        nozzle: temperature(st.nozzle_temp, st.nozzle_target),
-        bed: temperature(st.bed_temp, st.bed_target),
-        end: st.end_time_str || 'N/D',
-        remaining: st.remaining_str || 'N/D'
+        cost: euroText(costOf(getLivePrint(), st.filament_used_g)),
+        nozzle: `${fixed(st.nozzle_temp, 1)}°`,
+        nozzleTarget: `di ${fixed(st.nozzle_target, 0)}°`,
+        bed: `${fixed(st.bed_temp, 1)}°`,
+        bedTarget: `di ${fixed(st.bed_target, 0)}°`
     };
     document.querySelectorAll('[data-live]').forEach(element => {
         element.textContent = values[element.dataset.live];
     });
-    byId('liveLayerBox').hidden = !(st.total_layers > 0);
-    byId('liveProgressContainer').hidden = !(st.total_layers > 0 || st.progress_pct > 0);
+
+    const hasProgress = st.total_layers > 0 || st.progress_pct > 0;
+    byId('connText').textContent = hasProgress ? `${liveState().label} \u2022 ${percent}%` : liveState().label;
+    byId('livePercent').hidden = !hasProgress;
     byId('liveProgressBar').style.width = `${progress}%`;
+    byId('liveLayerBox').hidden = !(st.total_layers > 0);
     byId('liveTimeLeftBox').hidden = !st.remaining_str;
     byId('liveEndBox').hidden = !st.end_time_str; // Nobody knows it while the print is paused
 }
@@ -94,25 +110,31 @@ function renderLiveBanner() {
     const st = activeLiveStatus;
     if (!st) return;
 
-    byId('connPill').className = `conn-pill ${st.state}`;
     byId('liveBanner').hidden = !st.is_printing;
     setFrameUrl('liveCameraFrame', st.is_printing ? cameraUrl() : 'about:blank');
     if (!st.is_printing) {
-        byId('connText').textContent = { offline: 'OFFLINE', error: 'ERRORE' }[st.state] ?? 'PRONTA';
+        const { css, label } = IDLE_STATES[st.state] ?? READY_STATE;
+        byId('connPill').className = `conn-pill ${css}`;
+        byId('connText').textContent = label;
         return;
     }
 
     const print = getLivePrint();
-    const { css, pill, badge } = liveState();
-    byId('connText').textContent = pill;
-    byId('liveBadge').className = `live-badge ${css}`;
-    byId('livePulse').className = `live-pulse ${css}`;
-    byId('liveBadgeText').textContent = badge;
+    const { css, label } = liveState();
+    byId('connPill').className = `conn-pill ${css}`;
+    byId('liveBanner').className = `live-card ${css}`;
+    byId('liveBadge').outerHTML = statusBadge(css, label).replace('<span ', '<span id="liveBadge" ');
+    byId('liveThumb').innerHTML = thumbnailHtml(print);
     byId('liveProjectName').textContent = print.project_name;
-    byId('liveTimeEst').textContent = print.time_est_str;
-    byId('liveTimeEstBox').hidden = !hasValue(print.time_est_str);
+    byId('liveTimeEst').textContent = hasValue(print.time_est_str) ? `stima ${withoutSeconds(print.time_est_str)}` : '';
+    byId('liveTags').innerHTML = [filamentTag(print), fileTags(print), breakdownTag(print)].join('');
 
-    const tags = filamentTag(print) + breakdownTag(print);
-    byId('liveFilamentRow').innerHTML = tags;
-    byId('liveFilamentRow').hidden = !tags;
+    // Its details are in the drawer, as soon as the history has it
+    const head = byId('liveHead');
+    head.toggleAttribute('data-job', Boolean(print.key));
+    head.toggleAttribute('tabindex', Boolean(print.key));
+    if (print.key) {
+        head.dataset.job = print.key;
+        head.tabIndex = 0;
+    }
 }

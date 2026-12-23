@@ -4,7 +4,7 @@ function setSyncing(value) {
     isSyncing = value;
     const button = byId('btnSync');
     button.disabled = value;
-    button.textContent = value ? 'Sincronizzazione...' : 'Aggiorna (F5)';
+    button.classList.toggle('is-busy', value);
     if (allJobs.length === 0) filterJobs(); // The empty view tells what is going on
 }
 
@@ -38,7 +38,7 @@ function reprintQuestion(job) {
     const slotWeight = f => hasPlan && isMulticolor(job) ? `, ${weightText(f.planned_g)}` : '';
     const needs = [
         seconds > 0 ? `Durata: circa ${hoursText(seconds)}, ${source}. Se parte adesso finisce ${nearTimeText(end)}.` : '',
-        hasPlan ? `Filamento: ${weightText(job.planned_g)}, ${euroText(costOf(job.planned_g))}.` : '',
+        hasPlan ? `Filamento: ${weightText(job.planned_g)}, ${euroText(costOf(job, job.planned_g))}.` : '',
         ...job.filaments.map(f => `Slot ${f.index + 1}: ${filamentText(filamentKey(f))}${slotWeight(f)}`)
     ].filter(Boolean);
     const warnings = (hasPlan ? filamentShares(job, 'planned_g') : []).flatMap(([filament, grams]) => {
@@ -102,7 +102,7 @@ function downloadCsv() {
         StimaSlicer: j => j.time_est_str,
         FilamentoGrammi: j => usageKnown(j) ? j.filament_g : '',
         FilamentoMetri: j => usageKnown(j) ? j.filament_m : '',
-        CostoEUR: j => usageKnown(j) ? costOf(j.filament_g).toFixed(2) : '',
+        CostoEUR: j => usageKnown(j) ? costOf(j).toFixed(2) : '',
         TipoFilamento: j => j.filament_type,
         ProfiloFilamento: j => j.filament_name,
         TempNozzle: j => j.nozzle_temp,

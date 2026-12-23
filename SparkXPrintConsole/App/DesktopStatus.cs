@@ -76,7 +76,7 @@ namespace SparkXPrintConsole
         public void Notify(string title, string text, ToolTipIcon icon = ToolTipIcon.Info) =>
             _trayIcon.ShowBalloonTip(NoticeMilliseconds, title, text, icon);
 
-        public void NotifyPrintEnd(PrintJob job)
+        public void NotifyPrintEnd(PrintJob job, double cost)
         {
             var title = job.Status switch
             {
@@ -87,9 +87,9 @@ namespace SparkXPrintConsole
             // "Arresto Klipper" tells something more, "Interrotta" does not
             var reason = title.EndsWith(job.StatusLabel, StringComparison.OrdinalIgnoreCase) ? "" : job.StatusLabel;
             var grams = job.FilamentG.ToString("0.#", PrinterService.Italian);
-            var cost = job.FilamentCostEur.ToString("F2", PrinterService.Italian);
+            var euros = cost.ToString("F2", PrinterService.Italian);
             var outcome = job.UsageRecorded
-                ? Join(reason, job.PrintDurationStr, $"{grams} g", $"€{cost}")
+                ? Join(reason, job.PrintDurationStr, $"{grams} g", $"€{euros}")
                 : "La stampante si è spenta o riavviata: il consumo non è stato registrato.";
 
             Notify(

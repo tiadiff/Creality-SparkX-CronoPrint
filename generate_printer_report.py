@@ -48,6 +48,7 @@ DEFAULT_SETTINGS = {
     "PrinterIp": "192.168.78.50",
     "PrinterPort": 7125,
     "CostPerKg": 20.0,  # Euro / kg, it can be changed in the page
+    "FilamentPrices": {},  # The filaments with a price of their own
 }
 
 HISTORY_PAGE_SIZE = 100
@@ -815,6 +816,7 @@ def main():
             "printerIp": printer_ip,
             "printerPort": port,
             "costPerKg": settings["CostPerKg"],
+            "filamentPrices": settings["FilamentPrices"] or {},
             "jobs": jobs,
         }
         write_report(page, report, output_path)

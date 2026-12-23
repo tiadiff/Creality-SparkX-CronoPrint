@@ -9,7 +9,7 @@ namespace SparkXPrintConsole
     // How much filament of a print goes in the model, in the supports, in the prime tower and in the brim
     public static partial class PrinterService
     {
-        private const string BreakdownCacheFile = "feature_breakdown_cache.json";
+        public const string BreakdownCacheFile = "feature_breakdown_cache.json";
         private static readonly object BreakdownCacheLock = new();
 
         /// <summary>
@@ -17,7 +17,7 @@ namespace SparkXPrintConsole
         /// Null when that file is gone, or is no longer the one that was printed. Fails when the printer does not answer.
         /// </summary>
         public static async Task<PrintFeatureBreakdown?> ComputeFeatureBreakdownAsync(
-            string ip, int port, PrintJob job, double costPerKg)
+            string ip, int port, PrintJob job)
         {
             var percentages = FindCachedBreakdown(job, LoadFeatureBreakdownCache());
             if (percentages == null)
@@ -27,7 +27,7 @@ namespace SparkXPrintConsole
 
                 AddToFeatureBreakdownCache(Path.GetFileName(job.Filename), percentages);
             }
-            return BuildBreakdown(percentages, job.FilamentG, costPerKg);
+            return BuildBreakdown(percentages, job.FilamentG);
         }
 
         private static async Task<FeatureBreakdownPercentCache?> AnalyzeExtrusionAsync(string ip, int port, PrintJob job)
@@ -160,29 +160,23 @@ namespace SparkXPrintConsole
             }
         }
 
-        private static PrintFeatureBreakdown BuildBreakdown(FeatureBreakdownPercentCache percentages, double totalG, double costPerKg)
+        private static PrintFeatureBreakdown BuildBreakdown(FeatureBreakdownPercentCache percentages, double totalG)
         {
             double GetGrams(double pct) => Math.Round(totalG * pct / 100.0, 1);
-            double GetCost(double pct) => Math.Round(totalG * costPerKg / 1000.0 * pct / 100.0, 2);
 
             var breakdown = new PrintFeatureBreakdown
             {
                 ModelG = GetGrams(percentages.ModelPct),
                 ModelPct = Math.Round(percentages.ModelPct, 1),
-                ModelCostEur = GetCost(percentages.ModelPct),
                 SupportG = GetGrams(percentages.SupportPct),
                 SupportPct = Math.Round(percentages.SupportPct, 1),
-                SupportCostEur = GetCost(percentages.SupportPct),
                 PrimeTowerG = GetGrams(percentages.PrimeTowerPct),
                 PrimeTowerPct = Math.Round(percentages.PrimeTowerPct, 1),
-                PrimeTowerCostEur = GetCost(percentages.PrimeTowerPct),
                 BrimG = GetGrams(percentages.BrimPct),
-                BrimPct = Math.Round(percentages.BrimPct, 1),
-                BrimCostEur = GetCost(percentages.BrimPct)
+                BrimPct = Math.Round(percentages.BrimPct, 1)
             };
             breakdown.WasteTotalG = Math.Round(breakdown.SupportG + breakdown.PrimeTowerG + breakdown.BrimG, 1);
             breakdown.WasteTotalPct = Math.Round(breakdown.SupportPct + breakdown.PrimeTowerPct + breakdown.BrimPct, 1);
-            breakdown.WasteTotalCostEur = Math.Round(breakdown.SupportCostEur + breakdown.PrimeTowerCostEur + breakdown.BrimCostEur, 2);
             return breakdown;
         }
 

@@ -62,7 +62,7 @@ namespace SparkXPrintConsole
         /// deleted, or replaced by another one with the same name. The ones that the printer no longer has stay, as archived.
         /// </summary>
         public static async Task<List<PrintJob>> SyncHistoryAsync(
-            string ip, int port, double costPerKg, IReadOnlyCollection<PrintJob> knownJobs)
+            string ip, int port, IReadOnlyCollection<PrintJob> knownJobs)
         {
             var baseUrl = $"http://{ip}:{port}";
             var records = await FetchHistoryJobsAsync(baseUrl);
@@ -96,19 +96,18 @@ namespace SparkXPrintConsole
 
                 var job = ((isReadBetter ? read ?? known : known) ?? new PrintJob()).Copy();
                 job.Key = known?.Key ?? PrintJob.NewKey();
-                ApplyRecord(job, record, runningJobId, resumedJobs, costPerKg, breakdownCache);
+                ApplyRecord(job, record, runningJobId, resumedJobs, breakdownCache);
                 return job;
             });
             return jobs
-                .Concat(archivedJobs.Select(job => ArchiveJob(job, fileSizes, costPerKg, breakdownCache)))
+                .Concat(archivedJobs.Select(job => ArchiveJob(job, fileSizes, breakdownCache)))
                 .OrderByDescending(job => job.Timestamp)
                 .ToList();
         }
 
         /// <summary>A job that the printer no longer has in its history. Its file may still be there.</summary>
         private static PrintJob ArchiveJob(
-            PrintJob known, Dictionary<string, double> fileSizes, double costPerKg,
-            Dictionary<string, FeatureBreakdownPercentCache> breakdownCache)
+            PrintJob known, Dictionary<string, double> fileSizes, Dictionary<string, FeatureBreakdownPercentCache> breakdownCache)
         {
             var job = known.Copy();
             job.IsArchived = true;
@@ -122,7 +121,7 @@ namespace SparkXPrintConsole
             // Another file can have the same name
             job.FileExists = fileSizes.TryGetValue(job.Filename, out var size) &&
                 (job.FileSizeMb == NotAvailable || job.FileSizeMb == FormatMegabytes((long)size));
-            SetUsage(job, job.FilamentG, job.FilamentMm / 1000.0, costPerKg, breakdownCache);
+            SetUsage(job, job.FilamentG, job.FilamentMm / 1000.0, breakdownCache);
             return job;
         }
 
@@ -242,7 +241,7 @@ namespace SparkXPrintConsole
         /// <summary>Completes the details of a file with what the history tells about one of its prints.</summary>
         private static void ApplyRecord(
             PrintJob job, JsonElement record, string? runningJobId, Dictionary<string, string> resumedJobs,
-            double costPerKg, Dictionary<string, FeatureBreakdownPercentCache> breakdownCache)
+            Dictionary<string, FeatureBreakdownPercentCache> breakdownCache)
         {
             var (startTime, endTime) = GetJobTimes(record);
 
@@ -276,7 +275,7 @@ namespace SparkXPrintConsole
             var extrudedG = extrudedMm / 1000.0 * job.GramsPerMeter;
             var isWhole = job.Status == "completed" && !HasExcludedObjects(job, extrudedG);
             var usedG = isWhole && job.PlannedG > 0 ? job.PlannedG : extrudedG;
-            SetUsage(job, usedG, extrudedMm / 1000.0, costPerKg, breakdownCache);
+            SetUsage(job, usedG, extrudedMm / 1000.0, breakdownCache);
 
             job.DeltaPct = null;
             job.DeltaStr = "";
@@ -300,15 +299,13 @@ namespace SparkXPrintConsole
             job.PrintDuration < ParseTimeStrToSeconds(job.TimeEstStr) * PartialPrintRatio;
 
         /// <summary>
-        /// Sets weight and cost of a job, split among slots and features in the proportions of the whole file:
+        /// Sets the weight of a job, split among slots and features in the proportions of the whole file:
         /// an interrupted job consumed only a share of it.
         /// </summary>
         private static void SetUsage(
-            PrintJob job, double usedG, double usedM, double costPerKg,
-            Dictionary<string, FeatureBreakdownPercentCache> breakdownCache)
+            PrintJob job, double usedG, double usedM, Dictionary<string, FeatureBreakdownPercentCache> breakdownCache)
         {
             job.FilamentG = Math.Round(usedG, 2);
-            job.FilamentCostEur = Math.Round(job.FilamentG * costPerKg / 1000.0, 2);
 
             // New objects: the copies of a job share the old ones
             var plannedG = job.Filaments.Sum(slot => slot.PlannedG);
@@ -324,7 +321,6 @@ namespace SparkXPrintConsole
                     PlannedG = slot.PlannedG,
                     UsedG = Math.Round(job.FilamentG * share, 2),
                     UsedM = Math.Round(usedM * share, 2),
-                    CostEur = Math.Round(job.FilamentG * share * costPerKg / 1000.0, 2),
                     Pct = Math.Round(share * 100.0, 1)
                 };
             }).ToList();
@@ -340,7 +336,7 @@ namespace SparkXPrintConsole
                     BrimPct = job.Breakdown.BrimPct
                 };
             }
-            job.Breakdown = percentages == null ? null : BuildBreakdown(percentages, job.FilamentG, costPerKg);
+            job.Breakdown = percentages == null ? null : BuildBreakdown(percentages, job.FilamentG);
         }
 
         private static string GetStatusLabel(string status) => status switch

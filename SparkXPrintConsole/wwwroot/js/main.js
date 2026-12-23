@@ -44,12 +44,14 @@ window.addEventListener('beforeprint', () => {
     byId('printDate').textContent = formatItalianDate(report?.createdAt ?? Date.now() / 1000);
 });
 
+showThemeButton();
+
 if (report) {
     document.documentElement.classList.add('report');
-    byId('connPill').className = 'conn-pill';
+    byId('connPill').className = 'conn-pill ready';
     byId('connPill').title = `Dati letti dalla stampante ${report.printerIp}:${report.printerPort}`;
     const createdAt = new Date(report.createdAt * 1000).toLocaleString('it-IT').slice(0, -3); // Without the seconds
-    byId('connText').textContent = `REPORT DEL ${createdAt}`;
+    byId('connText').textContent = `Report del ${createdAt}`;
     applySettings(report);
     showJobs(report);
 }

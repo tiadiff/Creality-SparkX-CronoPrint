@@ -28,6 +28,8 @@ namespace SparkXPrintConsole
                     "download_gcode" => "Download non riuscito",
                     "export_csv" => "Esportazione non riuscita",
                     "delete_jobs" => "Eliminazione non riuscita",
+                    "save_backup" => "Copia non riuscita",
+                    "restore_backup" => "Ripristino non riuscito",
                     _ => "Operazione non riuscita"
                 };
                 PostNotice($"{failure}: {DescribeError(ex)}", "error");
@@ -72,21 +74,27 @@ namespace SparkXPrintConsole
                 case "save_settings":
                     _settings.PrinterIp = message.GetProperty("ip").GetString() ?? _settings.PrinterIp;
                     _settings.PrinterPort = message.GetProperty("port").GetInt32();
-                    _settings.CostPerKg = message.GetProperty("costPerKg").GetDouble();
                     _settings.PollIntervalSeconds = message.GetProperty("pollInterval").GetInt32();
                     _settings.NotifyPrintEvents = message.GetProperty("notifyPrintEvents").GetBoolean();
                     _settingsError = null;
                     SaveSettings();
 
-                    _pollTimer.Interval = Math.Max(1000, _settings.PollIntervalSeconds * 1000);
+                    StartPolling();
                     ForgetLiveStatus();
                     PostSettings();
                     await Task.WhenAll(PollLiveStatusAsync(), SyncWithPrinterAsync(repeatIfRunning: true));
                     break;
 
-                case "cost_changed":
+                case "prices_changed":
                     _settings.CostPerKg = message.GetProperty("costPerKg").GetDouble();
+                    _settings.FilamentPrices = message.GetProperty("filamentPrices").Deserialize<Dictionary<string, double>>() ?? new();
                     SaveSettings();
+                    break;
+
+                case "theme_changed":
+                    _settings.Theme = message.GetProperty("theme").GetString() ?? _settings.Theme;
+                    SaveSettings();
+                    ApplyTheme();
                     break;
 
                 case "view_changed":
@@ -114,6 +122,14 @@ namespace SparkXPrintConsole
                     Process.Start(new ProcessStartInfo(UserData.Folder) { UseShellExecute = true })?.Dispose();
                     break;
 
+                case "save_backup":
+                    SaveBackup();
+                    break;
+
+                case "restore_backup":
+                    RestoreBackup();
+                    break;
+
                 case "note_changed":
                     _unsavedNotes[message.GetProperty("jobKey").GetString() ?? ""] = message.GetProperty("text").GetString() ?? "";
                     _noteTimer.Stop();
@@ -137,10 +153,9 @@ namespace SparkXPrintConsole
             if (job != null)
             {
                 var address = PrinterAddress;
-                var costPerKg = _settings.CostPerKg;
                 try
                 {
-                    breakdown = await Task.Run(() => PrinterService.ComputeFeatureBreakdownAsync(address.ip, address.port, job, costPerKg));
+                    breakdown = await Task.Run(() => PrinterService.ComputeFeatureBreakdownAsync(address.ip, address.port, job));
                 }
                 catch (Exception ex)
                 {
@@ -225,7 +240,7 @@ namespace SparkXPrintConsole
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
-            JobsCsv.Write(dialog.FileName, jobs, notes, _settings.CostPerKg);
+            JobsCsv.Write(dialog.FileName, jobs, notes, _settings);
             PostNotice($"{(jobs.Count == 1 ? "Esportato 1 lavoro" : $"Esportati {jobs.Count} lavori")} in {dialog.FileName}");
         }
     }

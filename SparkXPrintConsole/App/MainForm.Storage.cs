@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace SparkXPrintConsole
 {
-    // What the console keeps on the disk: settings, history and notes
+    // What the console keeps on the disk: settings, history, notes and their copies
     public partial class MainForm
     {
         private void LoadSettings()
@@ -50,8 +50,9 @@ namespace SparkXPrintConsole
             catch (JsonException)
             {
                 var damagedPath = UserData.SetAside(PrinterService.HistoryFile);
+                var help = DataBackup.FindLastDaily() == null ? "" : " Se manca qualcosa, dalle impostazioni si può ripristinare una copia.";
                 PostNotice(
-                    $"Lo storico della console era danneggiato: riparte da quello della stampante. Il file danneggiato è in {damagedPath}",
+                    $"Lo storico della console era danneggiato: riparte da quello della stampante. Il file danneggiato è in {damagedPath}.{help}",
                     "error", "history_damaged");
                 return new();
             }
@@ -139,6 +140,70 @@ namespace SparkXPrintConsole
             PostNotice(deletedJobs.Count == 1
                 ? "Eliminato 1 lavoro dall'archivio."
                 : $"Eliminati {deletedJobs.Count} lavori dall'archivio.");
+        }
+
+        /// <summary>Always tells the page when the last copy was made. Without the history, a copy would miss the best part.</summary>
+        private async Task SaveDailyBackupAsync()
+        {
+            try
+            {
+                if (_isHistoryLoaded) await Task.Run(DataBackup.SaveDaily);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                PostNotice($"Copia di sicurezza di oggi non riuscita in {DataBackup.Folder}: {DescribeError(ex)}", "error", "backup");
+            }
+            var lastBackup = DataBackup.FindLastDaily() is { } time ? new DateTimeOffset(time).ToUnixTimeSeconds() : 0;
+            PostJsonToWeb(new { type = "backup_saved", lastBackup });
+        }
+
+        private void SaveBackup()
+        {
+            SaveNotes();
+            using var dialog = new SaveFileDialog
+            {
+                FileName = DataBackup.NewName,
+                Filter = "Copia dei dati (*.zip)|*.zip",
+                Title = "Salva una copia dei dati della console"
+            };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+            DataBackup.Save(dialog.FileName);
+            PostNotice($"Copia dei dati salvata in {dialog.FileName}");
+        }
+
+        private void RestoreBackup()
+        {
+            using var dialog = new OpenFileDialog
+            {
+                InitialDirectory = Directory.Exists(DataBackup.Folder) ? DataBackup.Folder : "",
+                Filter = "Copia dei dati (*.zip)|*.zip",
+                Title = "Ripristina una copia dei dati della console"
+            };
+            if (dialog.ShowDialog(this) != DialogResult.OK) return;
+
+            var answer = MessageBox.Show(
+                this,
+                $"Sostituire i dati della console con quelli di {Path.GetFileName(dialog.FileName)}?\n\n" +
+                "Storico, note, bobine, manutenzione e impostazioni tornano come erano allora. I dati di adesso restano in una copia.",
+                this.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
+            if (answer != DialogResult.Yes) return;
+
+            // Its end would write the history of before over the restored one
+            if (_isSyncing) throw new InvalidOperationException("è in corso una sincronizzazione. Riprova quando finisce.");
+
+            SaveNotes();
+            var currentCopy = DataBackup.Restore(dialog.FileName);
+            _pollTimer.Stop();
+            _currentJobs = new();
+            _isHistoryLoaded = false;
+            _runningJob = null;
+            _settingsError = null;
+            ForgetLiveStatus();
+            LoadSettings();
+            ApplyTheme();
+            _noticeAfterReload = $"Dati ripristinati. Quelli di prima sono in {currentCopy}";
+            OpenPage();
         }
     }
 }

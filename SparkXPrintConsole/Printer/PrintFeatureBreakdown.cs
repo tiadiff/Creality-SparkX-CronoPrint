@@ -10,17 +10,11 @@ namespace SparkXPrintConsole
         [JsonPropertyName("model_pct")]
         public double ModelPct { get; set; }
 
-        [JsonPropertyName("model_cost_eur")]
-        public double ModelCostEur { get; set; }
-
         [JsonPropertyName("support_g")]
         public double SupportG { get; set; }
 
         [JsonPropertyName("support_pct")]
         public double SupportPct { get; set; }
-
-        [JsonPropertyName("support_cost_eur")]
-        public double SupportCostEur { get; set; }
 
         [JsonPropertyName("prime_tower_g")]
         public double PrimeTowerG { get; set; }
@@ -28,26 +22,17 @@ namespace SparkXPrintConsole
         [JsonPropertyName("prime_tower_pct")]
         public double PrimeTowerPct { get; set; }
 
-        [JsonPropertyName("prime_tower_cost_eur")]
-        public double PrimeTowerCostEur { get; set; }
-
         [JsonPropertyName("brim_g")]
         public double BrimG { get; set; }
 
         [JsonPropertyName("brim_pct")]
         public double BrimPct { get; set; }
 
-        [JsonPropertyName("brim_cost_eur")]
-        public double BrimCostEur { get; set; }
-
         [JsonPropertyName("waste_total_g")]
         public double WasteTotalG { get; set; }
 
         [JsonPropertyName("waste_total_pct")]
         public double WasteTotalPct { get; set; }
-
-        [JsonPropertyName("waste_total_cost_eur")]
-        public double WasteTotalCostEur { get; set; }
 
         [JsonPropertyName("has_breakdown")]
         public bool HasBreakdown { get; set; } = true;

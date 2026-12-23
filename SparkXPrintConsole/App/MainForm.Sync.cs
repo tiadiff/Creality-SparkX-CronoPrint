@@ -87,9 +87,8 @@ namespace SparkXPrintConsole
                     }
                 }
 
-                var costPerKg = _settings.CostPerKg;
                 var knownJobs = _currentJobs;
-                var jobs = await Task.Run(() => PrinterService.SyncHistoryAsync(address.ip, address.port, costPerKg, knownJobs));
+                var jobs = await Task.Run(() => PrinterService.SyncHistoryAsync(address.ip, address.port, knownJobs));
                 if (address != PrinterAddress) return;
 
                 // The user may have deleted some of them in the meantime

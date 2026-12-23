@@ -22,7 +22,7 @@ namespace SparkXPrintConsole
     /// <summary>The spools of the user. The page counts what the prints have left on them, from the history.</summary>
     public static class SpoolRack
     {
-        private const string SpoolsFile = "spools.json";
+        public const string SpoolsFile = "spools.json";
 
         public static List<Spool> Load() => UserData.ReadJson<List<Spool>>(SpoolsFile) ?? new();
 

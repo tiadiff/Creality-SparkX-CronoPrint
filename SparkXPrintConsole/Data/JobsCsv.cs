@@ -16,7 +16,7 @@ namespace SparkXPrintConsole
             "Note"
         };
 
-        public static void Write(string path, IEnumerable<PrintJob> jobs, IReadOnlyDictionary<string, string> notes, double costPerKg)
+        public static void Write(string path, IEnumerable<PrintJob> jobs, IReadOnlyDictionary<string, string> notes, AppSettings settings)
         {
             // A spreadsheet expects the separators of the language of the PC
             var culture = CultureInfo.CurrentCulture;
@@ -25,17 +25,16 @@ namespace SparkXPrintConsole
             if (separator == decimalSeparator) separator = ";";
 
             var lines = jobs
-                .Select(job => GetFields(job, notes.GetValueOrDefault(job.Key, ""), costPerKg, culture))
+                .Select(job => GetFields(job, notes.GetValueOrDefault(job.Key, ""), settings.GetCost(job), culture))
                 .Prepend(Header)
                 .Select(fields => string.Join(separator, fields.Select(field => FormatField(field, separator, decimalSeparator))));
             File.WriteAllLines(path, lines, Encoding.UTF8);
         }
 
-        private static string[] GetFields(PrintJob job, string note, double costPerKg, CultureInfo culture)
+        private static string[] GetFields(PrintJob job, string note, double cost, CultureInfo culture)
         {
             // A job that was never closed has no recorded duration and usage: empty cells, not zeros
             string Recorded(string value) => job.UsageRecorded ? value : "";
-            var cost = job.FilamentG * costPerKg / 1000.0;
 
             return new[]
             {

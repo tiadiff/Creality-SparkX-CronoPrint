@@ -1,10 +1,10 @@
 // THE OBJECT AGAINST SUPPORTS, TOWER AND BRIM, AND THE ANALYSIS OF THE G-CODES
 
 const FEATURES = [
-    { key: 'model', color: '#10B981', label: 'Oggetto Stampato (Modello Effettivo)' },
-    { key: 'prime_tower', color: '#8B5CF6', label: 'Prime Tower (Torre di Spurgo Cambi Colore)' },
-    { key: 'support', color: '#F59E0B', label: 'Supporti &amp; Strutture di Sostegno' },
-    { key: 'brim', color: '#3B82F6', label: 'Brim &amp; Skirt (Adesione al Piatto)' }
+    { key: 'model', color: '#10B981', label: 'Oggetto stampato', note: 'Pareti, riempimento, superfici' },
+    { key: 'prime_tower', color: '#8B5CF6', label: 'Torre di spurgo', note: 'Pulizia dell&#39;ugello ai cambi di colore' },
+    { key: 'support', color: '#F59E0B', label: 'Supporti', note: 'Strutture di sostegno, da staccare' },
+    { key: 'brim', color: '#3B82F6', label: 'Brim e skirt', note: 'Adesione al piatto' }
 ];
 
 const canBeAnalyzed = j => hasEnded(j) && usageKnown(j) && fileExists(j) && !j.breakdown?.has_breakdown;
@@ -90,7 +90,7 @@ function showAnalysisStep() {
     byId('breakdownContent').innerHTML = breakdownContent(shownJobs.filter(hasEnded));
 }
 
-const breakdownPanel = jobs => statsPanel('Oggetto stampato e scarto', `
+const breakdownPanel = jobs => statsPanel('cube', 'Oggetto e scarto', `
     <div id="breakdownContent">${breakdownContent(jobs)}</div>
     ${analysisControls(jobs)}`);
 
@@ -98,26 +98,25 @@ const breakdownPanel = jobs => statsPanel('Oggetto stampato e scarto', `
 function breakdownContent(jobs) {
     const analyzed = jobs.filter(j => j.breakdown?.has_breakdown && usageKnown(j));
     const coverage = analyzed.length > 0
-        ? `Calcolata su ${jobsText(analyzed.length)} di ${jobs.length}: per il resto`
-        : 'Non calcolata:';
+        ? `Calcolato su ${jobsText(analyzed.length)} di ${jobs.length}: per il resto`
+        : 'Non calcolato:';
     const need = jobs.some(canBeAnalyzed)
-        ? `serve l'analisi dei G-Code${report ? ', che si avvia dalla console' : ''}`
-        : 'manca il G-Code sulla stampante, o il consumo';
+        ? `serve l'analisi dei G-code${report ? ', che si avvia dalla console' : ''}`
+        : 'manca il G-code sulla stampante, o il consumo';
     return `
-        <div class="stats-note">${analyzed.length < jobs.length ? `${coverage} ${need}.` : ''}</div>
-        ${analyzed.length > 0 ? breakdownDetails({ breakdown: sumBreakdowns(analyzed) }) : ''}`;
+        ${analyzed.length > 0 ? breakdownDetails({ breakdown: sumBreakdowns(analyzed), filaments: [] }, costsOfParts(analyzed)) : ''}
+        ${analyzed.length < jobs.length ? `<p class="hint">${coverage} ${need}.</p>` : ''}`;
 }
 
 // An analysis can be stopped even when the filters do not show its jobs any more
 function analysisControls(jobs) {
     if (report || !(analysis || jobs.some(canBeAnalyzed))) return '';
-    const button = (label, css = '') =>
-        `<button class="btn ${css}" id="btnAnalysis" onclick="toggleAnalysis()">${label}</button>`;
+    const button = label => `<button type="button" class="btn btn-small" id="btnAnalysis" onclick="toggleAnalysis()">${label}</button>`;
     return `
         <div class="analysis-box">
             ${analysis
-                ? `<div style="margin-bottom:8px;" id="analysisText">${escapeHtml(analysisText())}</div>${button('<span class="live-pulse"></span>Interrompi')}`
-                : button('⚡ Analizza i G-Code mancanti', 'btn-green')}
+                ? `<span id="analysisText">${escapeHtml(analysisText())}</span>${button('<span class="live-pulse"></span>Interrompi')}`
+                : `<span>Legge dalla stampante i G-code che mancano, uno alla volta.</span>${button(`${icon('bolt')}Analizza`)}`}
         </div>`;
 }
 
@@ -133,60 +132,62 @@ function sumBreakdowns(jobs) {
     return sum;
 }
 
-function breakdownSection(j, isLive) {
-    const title = 'Ripartizione: Oggetto Stampato vs Supporti &amp; Scarto';
-    return j.breakdown?.has_breakdown
-        ? `<div class="spec-block-title">${title}${planNote(isLive)}</div>${breakdownDetails(j)}`
-        : `<div class="spec-block-title">${title}</div>${analysisBox(j)}`;
+// Every job has its own price for the filament
+function costsOfParts(jobs) {
+    const costOfPart = key => jobs.reduce((sum, j) => sum + costOf(j, j.breakdown[`${key}_g`]), 0);
+    return Object.fromEntries(['waste_total', ...FEATURES.map(({ key }) => key)].map(key => [key, euroText(costOfPart(key))]));
 }
 
-const shareCard = (css, title, amount, pct, note) => `
-    <div class="breakdown-card ${css}">
-        <div class="breakdown-card-title">${title}</div>
-        <div class="breakdown-card-num">${amount} <span class="breakdown-card-pct">(${pctText(pct)})</span></div>
-        <div class="breakdown-card-sub">${note}</div>
+function breakdownSection(j, isLive) {
+    const note = j.breakdown?.has_breakdown && isLive ? PLAN_NOTE : '';
+    return section('cube', 'Oggetto e scarto', j.breakdown?.has_breakdown ? breakdownDetails(j) : analysisBox(j), note);
+}
+
+const shareCard = (css, name, amount, pct, note) => `
+    <div class="share-card ${css}">
+        <div class="share-title">${name}</div>
+        <div class="share-amount">${amount} <small>${pctText(pct)}</small></div>
+        <div class="share-note">${note}</div>
     </div>`;
 
 // The finished model against supports, tower and brim
-function breakdownDetails(j) {
+function breakdownDetails(j, costs) {
     const bd = j.breakdown;
-    const slices = FEATURES.map(({ key, color, label }) =>
-        `<div class="segment-bar-slice" style="width:${bd[`${key}_pct`]}%; background:${color};" title="${label}: ${gramsText(j, bd[`${key}_g`])} (${pctText(bd[`${key}_pct`])})"></div>`
+    const gramsOf = key => gramsText(j, bd[`${key}_g`]);
+    const costOfPart = key => costs?.[key] ?? costText(j, bd[`${key}_g`]);
+    const slices = FEATURES.filter(({ key }) => bd[`${key}_pct`] > 0).map(({ key, color, label }) =>
+        `<div style="width:${bd[`${key}_pct`]}%; background:${color};" title="${label}: ${gramsOf(key)} (${pctText(bd[`${key}_pct`])})"></div>`
     );
-    const rows = FEATURES.filter(({ key }) => key === 'model' || bd[`${key}_pct`] > 0).map(({ key, color, label }) => `
-        <div class="breakdown-item-row">
-            <div style="display:flex; align-items:center; gap:8px;">
-                <span class="color-dot" style="background:${color};"></span>
-                <span style="font-weight:600; color:var(--fg-white);">${label}</span>
-            </div>
-            <div style="font-family:var(--font-mono); text-align:right;">
-                <strong>${gramsText(j, bd[`${key}_g`])}</strong> (${pctText(bd[`${key}_pct`])}) &bull; <span style="color:var(${key === 'model' ? '--green-bright' : '--fg-muted'});">${costText(j, bd[`${key}_g`])}</span>
-            </div>
+    const rows = FEATURES.filter(({ key }) => key !== 'model' && bd[`${key}_pct`] > 0).map(({ key, color, label, note }) => `
+        <div class="part-row">
+            <span class="dot" style="background:${color};"></span>
+            <span class="part-name">${label}<small>${note}</small></span>
+            <span class="part-amount"><strong>${gramsOf(key)}</strong> (${pctText(bd[`${key}_pct`])}) &bull; ${costOfPart(key)}</span>
         </div>`);
 
     return `
-        <div class="segment-bar">${slices.join('')}</div>
-        <div class="breakdown-summary-grid">
-            ${shareCard('model', '📦 Oggetto finito (netto)', gramsText(j, bd.model_g), bd.model_pct, `Costo filamento: ${costText(j, bd.model_g)}`)}
-            ${shareCard('waste', '🌲 Scarto &amp; ausiliari (totale)', gramsText(j, bd.waste_total_g), bd.waste_total_pct, `Costo ausiliari: ${costText(j, bd.waste_total_g)}`)}
+        <div class="share-bar">${slices.join('')}</div>
+        <div class="share-cards">
+            ${shareCard('completed', 'Oggetto finito', gramsOf('model'), bd.model_pct, costOfPart('model'))}
+            ${shareCard('waste', 'Scarto', gramsOf('waste_total'), bd.waste_total_pct, costOfPart('waste_total'))}
         </div>
-        <div style="margin-top:8px;">${rows.join('')}</div>`;
+        ${rows.join('')}`;
 }
 
 function analysisBox(j) {
     const cannotStart = text => `<div class="analysis-box">${text}</div>`;
-    if (!fileExists(j)) return cannotStart('Non calcolata: il G-Code di questa stampa non è più sulla stampante.');
-    if (report) return cannotStart('Non ancora calcolata per questo file: l&#39;analisi del G-Code si avvia dalla console.');
+    if (!fileExists(j)) return cannotStart('Non calcolato: il G-code di questa stampa non è più sulla stampante.');
+    if (report) return cannotStart('Non ancora calcolato per questo file: l&#39;analisi del G-code si avvia dalla console.');
 
     const isPending = pendingBreakdowns.has(j.key);
     const error = breakdownErrors.get(j.key);
-    const buttonContent = isPending
-        ? '<span class="live-pulse"></span>Analisi G-Code e ripartizione in corso...'
-        : '⚡ Analizza G-Code &amp; Calcola Ripartizione';
+    const text = error
+        ? `<span class="error-text">${escapeHtml(error)}</span>`
+        : '<span>Quanto filamento va nell&#39;oggetto, e quanto in supporti, torre di spurgo e brim.</span>';
+    const label = isPending ? '<span class="live-pulse"></span>Analisi in corso…' : `${icon('bolt')}Analizza il G-code`;
     return `
         <div class="analysis-box">
-            <div style="margin-bottom:8px;">Vuoi calcolare la suddivisione esatta tra filamento dell'oggetto e filamento consumato in supporti, torre di spurgo e brim?</div>
-            ${error ? `<div style="color:#F59E0B; margin-bottom:8px;">${escapeHtml(error)}</div>` : ''}
-            <button class="btn btn-green" id="btnDrawerAnalysis" onclick="requestBreakdown(selectedKey)" ${isPending ? 'disabled' : ''}>${buttonContent}</button>
+            ${text}
+            <button type="button" class="btn btn-small" id="btnDrawerAnalysis" onclick="requestBreakdown(selectedKey)" ${isPending ? 'disabled' : ''}>${label}</button>
         </div>`;
 }

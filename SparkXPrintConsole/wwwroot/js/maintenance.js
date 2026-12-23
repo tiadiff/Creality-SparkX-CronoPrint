@@ -26,10 +26,10 @@ function taskRow(task, index) {
         <div class="task-row" data-task>
             <div class="task-line">
                 ${field('name', 'type="text" maxlength="100" aria-label="Cosa fare" autocomplete="off" spellcheck="false"')}
-                <button type="button" class="btn" onclick="finishTask(${index})" title="Il conteggio delle ore riparte da adesso">Fatta oggi</button>
-                <button type="button" class="drawer-close" onclick="deleteTask(${index})" aria-label="Elimina la voce" title="Elimina la voce">&times;</button>
+                <button type="button" class="btn" onclick="finishTask(${index})" title="Il conteggio delle ore riparte da adesso">${icon('check')}Fatta oggi</button>
+                <button type="button" class="btn btn-icon" onclick="deleteTask(${index})" aria-label="Elimina la voce" title="Elimina la voce">${icon('trash')}</button>
             </div>
-            <div class="ranking-bar"><div></div></div>
+            <div class="level-bar"><div></div></div>
             <div class="task-line">
                 <label><span class="task-state"></span>${field('every_hours', 'type="number" min="10" step="10" aria-label="Ore di stampa tra una volta e l&#39;altra"')}h</label>
                 <label>Ultima volta${field('done_at', `type="date" min="${FIRST_DAY}" max="${today()}"`)}</label>
@@ -47,8 +47,7 @@ function refreshMaintenance() {
     const due = recorded.filter(({ left }) => left <= 0);
 
     const button = byId('btnMaintenance');
-    button.classList.toggle('btn-amber', due.length > 0);
-    button.textContent = due.length > 0 ? `Manutenzione (${due.length})` : 'Manutenzione';
+    showDue('btnMaintenance', 'maintenanceDue', due.length);
     if (due.length > 0) button.title = `Da fare: ${due.map(({ name }) => name).join(', ')}`;
     else if (recorded.length > 0) button.title = `La prossima: ${recorded[0].name}, tra ${Math.ceil(recorded[0].left)} h di stampa`;
     else button.title = 'Cosa fare ogni tante ore di stampa';
@@ -59,7 +58,7 @@ function refreshMaintenance() {
         row.querySelector('.task-state').textContent = isRecorded
             ? `${Math.floor(hours)} h di stampa su`
             : `Mai registrata (${Math.floor(hours)} h nello storico), ogni`;
-        row.querySelector('.ranking-bar div').style.width = `${isRecorded ? Math.min(100, hours / everyHours * 100) : 0}%`;
+        row.querySelector('.level-bar div').style.width = `${isRecorded ? Math.min(100, hours / everyHours * 100) : 0}%`;
     });
 }
 

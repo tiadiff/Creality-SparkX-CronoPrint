@@ -1,31 +1,61 @@
 /* COLORS, TEXT AND WHAT EVERY PART OF THE PAGE SHARES */
 
+/* Every color has a light and a dark version: "color-scheme" chooses, for the theme and for the paper */
 :root {
     color-scheme: dark;
 
-    --bg-base: #07090c;
-    --bg-surface: #0f1217;
-    --bg-elevated: #151921;
-    --bg-hover: #1a202a;
-    --bg-viewport: #090b0e;
+    --bg-base: light-dark(#f1f4f8, #0b0d11);
+    --bg-surface: light-dark(#ffffff, #12151b);
+    --bg-elevated: light-dark(#f3f5f9, #1a1e26);
+    --bg-hover: light-dark(#e8ecf3, #222833);
+    --bg-field: light-dark(#ffffff, #0e1116);
+    --bg-viewport: light-dark(#eceff5, #0d1015);
+    --bg-header: light-dark(rgb(255 255 255 / 0.88), rgb(11 13 17 / 0.84));
 
-    --border-strong: #2c3342;
-    --border: #1e232d;
-    --border-faint: #151820;
+    --border: light-dark(#dde2ea, #232935);
+    --border-strong: light-dark(#bfc8d5, #363f50);
+    --border-faint: light-dark(#e9edf3, #1b2029);
 
-    /* Strict Emerald Palette */
-    --green: #10b981;
-    --green-subtle: rgba(16, 185, 129, 0.09);
-    --green-border: rgba(16, 185, 129, 0.32);
-    --green-bright: #34d399;
+    --fg-strong: light-dark(#0f172a, #f5f7fa);
+    --fg-primary: light-dark(#28344a, #dae0e9);
+    --fg-muted: light-dark(#4f5d74, #9aa5b8);
+    --fg-faint: light-dark(#616e84, #7f8b9f);
 
-    --fg-white: #ffffff;
-    --fg-primary: #e2e8f0;
-    --fg-muted: #94a3b8;
-    --fg-faint: #7c8ba1;
+    --green: light-dark(#059669, #10b981);
+    --green-bright: light-dark(#047857, #34d399);
+    --green-subtle: light-dark(#e6f7f0, rgb(16 185 129 / 0.11));
+    --green-border: light-dark(#97dfc3, rgb(16 185 129 / 0.34));
+    --on-green: light-dark(#ffffff, #03120c);
 
-    --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-    --font-mono: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+    --amber: light-dark(#d97706, #f59e0b);
+    --amber-bright: light-dark(#a9500a, #fbbf24);
+    --amber-subtle: light-dark(#fdf3dc, rgb(245 158 11 / 0.12));
+    --amber-border: light-dark(#f0cb85, rgb(245 158 11 / 0.4));
+
+    --red: light-dark(#dc2626, #f87171);
+    --red-bright: light-dark(#b91c1c, #f87171);
+    --red-subtle: light-dark(#fdeaea, rgb(248 113 113 / 0.11));
+    --red-border: light-dark(#f1b5b5, rgb(248 113 113 / 0.4));
+
+    --sky: light-dark(#0284c7, #38bdf8);
+    --sky-bright: light-dark(#0369a1, #7dd3fc);
+    --sky-subtle: light-dark(#e3f2fb, rgb(56 189 248 / 0.12));
+    --sky-border: light-dark(#a3d5f0, rgb(56 189 248 / 0.4));
+
+    --shadow: light-dark(rgb(15 23 42 / 0.14), rgb(0 0 0 / 0.55));
+    --backdrop: light-dark(rgb(15 23 42 / 0.42), rgb(3 5 8 / 0.72));
+
+    --radius-small: 6px;
+    --radius: 8px;
+    --radius-large: 12px;
+    --header-height: 60px;
+
+    --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    --font-mono: "Cascadia Mono", Consolas, ui-monospace, SFMono-Regular, Menlo, "Liberation Mono", monospace;
+}
+
+:root.light {
+    color-scheme: light;
 }
 
 * {
@@ -41,37 +71,64 @@
 /* Where the keyboard is. The fields show it with their border instead */
 :focus-visible {
     outline: 2px solid var(--green);
-    outline-offset: 1px;
+    outline-offset: 2px;
 }
 
 /* A report has no console behind it */
 .report .host-only {
-    display: none;
+    display: none !important;
 }
 
 /* With the dark scheme of the page a light one would get an opaque white background */
 iframe {
     color-scheme: light;
+    border: none;
+}
+
+html {
+    background: var(--bg-base);
+    scrollbar-color: var(--border-strong) transparent;
 }
 
 body {
-    background-color: var(--bg-base);
+    background: var(--bg-base);
     color: var(--fg-primary);
     font-family: var(--font-sans);
-    font-size: 15px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
-    padding: 1.25rem 1.75rem 4rem;
     user-select: none;
 }
 
-.console-root {
-    max-width: 1600px;
-    margin: 0 auto;
+button,
+input,
+select,
+textarea {
+    font: inherit;
+    color: inherit;
 }
 
-@media screen and (max-width: 768px) {
-    body {
-        padding: 0.75rem;
+button {
+    cursor: pointer;
+}
+
+button:disabled {
+    cursor: default;
+}
+
+h1,
+h2,
+h3 {
+    font: inherit;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.01ms !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
     }
 }

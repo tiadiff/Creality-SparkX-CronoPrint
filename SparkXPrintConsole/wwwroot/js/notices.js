@@ -19,10 +19,11 @@ function showNoticeHtml(source, html, kind = 'info') {
     notice.className = `notice ${kind}`;
     notice.dataset.source = source;
     notice.hidden = Boolean(openOverlayId) && !SOURCES_IN_WINDOWS.includes(source);
+    const mark = kind === 'busy' ? '<span class="live-pulse"></span>' : icon(kind === 'error' ? 'alert' : 'check');
     notice.innerHTML = `
-        <span class="live-pulse"></span>
+        ${mark}
         <span class="notice-text">${html}</span>
-        <button class="drawer-close" onclick="this.parentElement.remove()" aria-label="Chiudi">&times;</button>`;
+        <button type="button" class="btn btn-icon" onclick="this.parentElement.remove()" aria-label="Chiudi">${icon('close')}</button>`;
     byId('noticeStack').append(notice);
     if (kind === 'info') removeLater(notice);
 }
