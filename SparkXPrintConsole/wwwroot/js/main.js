@@ -36,6 +36,9 @@ document.addEventListener('keydown', event => {
     } else if (event.key === 'F5' && !report) {
         event.preventDefault();
         triggerSync();
+    } else if (event.key === 'F1' && !report) {
+        event.preventDefault();
+        sendToHost('open_guide');
     }
 });
 

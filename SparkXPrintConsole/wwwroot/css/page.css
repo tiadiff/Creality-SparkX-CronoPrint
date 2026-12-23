@@ -131,6 +131,7 @@
 
 .live-main {
     min-width: 0;
+    container-type: inline-size;
 }
 
 .live-head {
@@ -192,10 +193,23 @@
     transition: width 0.4s ease;
 }
 
+/* Eight values, as many in every row */
 .live-metrics {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(98px, 1fr));
+    grid-template-columns: repeat(8, minmax(0, 1fr));
     gap: 12px 10px;
+}
+
+@container (max-width: 850px) {
+    .live-metrics {
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+}
+
+@container (max-width: 420px) {
+    .live-metrics {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
 }
 
 .live-metrics dt {
@@ -554,10 +568,6 @@ button.summary-item:hover .summary-note {
         grid-template-columns: minmax(0, 1fr) 288px;
         gap: 20px;
     }
-
-    .live-metrics {
-        grid-template-columns: repeat(4, minmax(0, 1fr));
-    }
 }
 
 /* The words of the most used buttons are the last ones to go */
@@ -637,10 +647,6 @@ button.summary-item:hover .summary-note {
 
     .header-actions {
         margin-left: 0;
-    }
-
-    .live-metrics {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
     }
 
     .live-thumb {

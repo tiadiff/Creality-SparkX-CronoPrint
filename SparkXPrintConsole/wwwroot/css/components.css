@@ -360,11 +360,6 @@
     color: var(--green-bright);
 }
 
-.tag.warning {
-    background: var(--amber-subtle);
-    color: var(--amber-bright);
-}
-
 .dot {
     display: inline-block;
     flex-shrink: 0;

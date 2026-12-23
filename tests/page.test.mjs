@@ -81,7 +81,8 @@ test('a filament is told by its name and its color', () => {
     const page = openPage();
     const texts = {
         'Hyper PLA #14B8A6': 'Hyper PLA turchese', 'PETG #2563EB': 'PETG blu', 'PETG #475569': 'PETG grigio scuro',
-        'TPU 95A #0EA5E9': 'TPU 95A azzurro', 'PLA RED #FF0000': 'PLA RED', 'PLA #FFFFFF': 'PLA bianco', PLA: 'PLA'
+        'TPU 95A #0EA5E9': 'TPU 95A azzurro', 'PLA RED #FF0000': 'PLA RED', 'PLA #FFFFFF': 'PLA bianco', PLA: 'PLA',
+        'PLA #1E293B': 'PLA grigio scuro', 'PLA #000080': 'PLA blu', 'PLA #0A0A0C': 'PLA nero'
     };
     for (const [key, text] of Object.entries(texts)) {
         assert.equal(page(`filamentText(${JSON.stringify(key)})`), text);

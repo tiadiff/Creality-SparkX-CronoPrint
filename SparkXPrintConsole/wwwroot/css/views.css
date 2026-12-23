@@ -150,7 +150,7 @@ body:not(.stats-view) #metricSelect {
     background: var(--bg-elevated);
 }
 
-.job-row:hover .tag:not(.accent, .warning) {
+.job-row:hover .tag:not(.accent) {
     background: var(--bg-hover);
 }
 

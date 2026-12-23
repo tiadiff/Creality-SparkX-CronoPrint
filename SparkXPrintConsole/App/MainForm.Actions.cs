@@ -30,6 +30,7 @@ namespace SparkXPrintConsole
                     "delete_jobs" => "Eliminazione non riuscita",
                     "save_backup" => "Copia non riuscita",
                     "restore_backup" => "Ripristino non riuscito",
+                    "open_guide" => "Guida non aperta",
                     _ => "Operazione non riuscita"
                 };
                 PostNotice($"{failure}: {DescribeError(ex)}", "error");
@@ -119,7 +120,11 @@ namespace SparkXPrintConsole
 
                 case "open_data_folder":
                     Directory.CreateDirectory(UserData.Folder);
-                    Process.Start(new ProcessStartInfo(UserData.Folder) { UseShellExecute = true })?.Dispose();
+                    OpenWithWindows(UserData.Folder);
+                    break;
+
+                case "open_guide":
+                    OpenWithWindows(Path.Combine(AppContext.BaseDirectory, "Guida_SparkX_Console.pdf"));
                     break;
 
                 case "save_backup":
@@ -141,6 +146,10 @@ namespace SparkXPrintConsole
                     break;
             }
         }
+
+        /// <summary>A folder or a document, with the program that Windows uses for it.</summary>
+        private static void OpenWithWindows(string path) =>
+            Process.Start(new ProcessStartInfo(path) { UseShellExecute = true })?.Dispose();
 
         private static IEnumerable<string> ReadJobKeys(JsonElement message) =>
             message.GetProperty("jobKeys").EnumerateArray().Select(key => key.GetString() ?? "");

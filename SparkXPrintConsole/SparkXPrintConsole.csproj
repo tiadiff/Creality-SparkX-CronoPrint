@@ -22,6 +22,8 @@
     <None Update="wwwroot\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
+    <!-- The guide that F1 opens. docs/guide has its text and its pictures -->
+    <None Include="..\docs\Guida_SparkX_Console.pdf" Link="Guida_SparkX_Console.pdf" CopyToOutputDirectory="PreserveNewest" Condition="Exists('..\docs\Guida_SparkX_Console.pdf')" />
   </ItemGroup>
 
   <!-- WebView2 also brings its control for WPF: the console does not use it, and it causes a warning at every build -->

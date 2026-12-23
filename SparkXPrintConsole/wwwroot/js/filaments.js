@@ -51,7 +51,8 @@ function colorName(hex) {
     const lightness = (brightest + darkest) / 2;
     const chroma = brightest - darkest;
     const nameUpTo = (names, value) => names.find(([limit]) => value <= limit)[1];
-    if (chroma < 0.08) return nameUpTo(GREYS, lightness);
+    // In the dark a little color is not seen
+    if (chroma < (lightness < 0.2 ? 0.15 : 0.08)) return nameUpTo(GREYS, lightness);
 
     let hue = (red - green) / chroma + 4;
     if (brightest === red) hue = ((green - blue) / chroma + 6) % 6;
