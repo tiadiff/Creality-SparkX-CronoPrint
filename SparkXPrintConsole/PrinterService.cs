@@ -21,9 +21,23 @@ namespace SparkXPrintConsole
         private const double FirstValidTime = JobIdentity.FirstValidTime;
         private const double ProgressToTellPace = 0.05;
         private const double ResumeToleranceSec = 120;
+        private const double PartialPrintRatio = 0.9;
 
         /// <summary>Of the texts of the console, whatever the language of Windows.</summary>
         public static readonly CultureInfo Italian = CultureInfo.GetCultureInfo("it-IT");
+
+        private const string MaterialGrade = @"(?:-(?:CF|GF|AERO|AMS|HF|HS|HT|ESD|FR|S)\d*)?";
+
+        /// <summary>
+        /// What the slicer adds to the name of a project: the material and the expected time. The time can be missing only
+        /// after the common materials: the others look like a word of the user, as in "supporto_pc".
+        /// </summary>
+        private static readonly Regex SlicerSuffix = new(
+            "_(?:" +
+            $"(?:PLA|PETG|ABS|TPU|ASA){MaterialGrade}(?:_[0-9dhms]+)?|" +
+            $@"(?:PA\d*|PAHT|PC|PP|PE|PET|PPS|PPA|PVA|HIPS|PCTG|PVB|BVOH|EVA|PHA|FLEX){MaterialGrade}_(?:\d+[dhms])+" +
+            ")$",
+            RegexOptions.IgnoreCase);
 
         private static readonly TimeSpan LiveTimeout = TimeSpan.FromSeconds(4);
         private static readonly TimeSpan ReadTimeout = TimeSpan.FromSeconds(10);
@@ -220,7 +234,9 @@ namespace SparkXPrintConsole
             }
 
             if (job.Status == "completed") job.PlannedG = job.FilamentG;
-            if (job.FilamentG > 0 && job.FilamentMm > 0) job.GramsPerMeter = job.FilamentG / job.FilamentMm * 1000.0;
+            // The length can leave out the purge of the colors, or the excluded objects: only a weight that a filament can have
+            var gramsPerMeter = job.FilamentMm > 0 ? job.FilamentG / job.FilamentMm * 1000.0 : 0;
+            if (gramsPerMeter is > 2.0 and < 3.5) job.GramsPerMeter = gramsPerMeter;
 
             var isUsed = job.Filaments.Any(slot => slot.UsedG > 0);
             foreach (var slot in job.Filaments) slot.PlannedG = isUsed ? slot.UsedG : slot.Pct;
@@ -289,6 +305,7 @@ namespace SparkXPrintConsole
         {
             var job = known.Copy();
             job.IsArchived = true;
+            job.ProjectName = GetProjectName(job.Filename);
             if (job.Status == "in_progress")
             {
                 job.Status = "interrupted"; // Nobody can tell how it ended
@@ -343,7 +360,10 @@ namespace SparkXPrintConsole
             }
         }
 
-        /// <summary>ID of the job being printed: records left "in_progress" by a power cut do not count.</summary>
+        /// <summary>
+        /// ID of the job being printed, or of the one that has just ended: the printer closes its record a little later.
+        /// Records left "in_progress" by a power cut do not count: the printer is then in "standby".
+        /// </summary>
         private static async Task<string?> FindRunningJobIdAsync(string baseUrl, List<JsonElement> jobs)
         {
             if (jobs.Count == 0) return null;
@@ -358,7 +378,7 @@ namespace SparkXPrintConsole
                 var json = await GetStringAsync($"{baseUrl}/printer/objects/query?print_stats", LiveTimeout);
                 using var doc = JsonDocument.Parse(json);
                 var printStats = doc.RootElement.GetProperty("result").GetProperty("status").GetProperty("print_stats");
-                if (GetString(printStats, "state") is not ("printing" or "paused")) return null;
+                if (GetString(printStats, "state") is not ("printing" or "paused" or "complete" or "cancelled" or "error")) return null;
 
                 var activeFile = Path.GetFileName(GetString(printStats, "filename"));
                 var latestFile = Path.GetFileName(GetString(latest, "filename"));
@@ -596,7 +616,7 @@ namespace SparkXPrintConsole
 
             job.Filename = GetString(record, "filename");
             job.FileExists = GetValue(record, "exists").ValueKind != JsonValueKind.False;
-            job.ProjectName = job.Filename.Length > 0 ? CleanProjectName(job.Filename) : "File sconosciuto";
+            job.ProjectName = GetProjectName(job.Filename);
             job.Status = GetString(record, "status");
             if (job.Status == "in_progress" && job.JobId != runningJobId) job.Status = "interrupted";
             job.StatusLabel = GetStatusLabel(job.Status);
@@ -608,26 +628,37 @@ namespace SparkXPrintConsole
             job.TotalDuration = GetUsage("total_duration");
             job.TotalDurationStr = FormatDuration(job.TotalDuration);
 
+            // A print stopped before the first extrusion can log only its initial retraction
+            var extrudedMm = Math.Max(GetUsage("filament_used"), 0.0);
+            job.FilamentMm = Math.Round(extrudedMm, 1);
+            job.FilamentM = Math.Round(extrudedMm / 1000.0, 2);
+
+            // Completed prints follow the slicer weight, the others only what was really extruded
+            var extrudedG = extrudedMm / 1000.0 * job.GramsPerMeter;
+            var isWhole = job.Status == "completed" && !HasExcludedObjects(job, extrudedG);
+            var usedG = isWhole && job.PlannedG > 0 ? job.PlannedG : extrudedG;
+            SetUsage(job, usedG, extrudedMm / 1000.0, costPerKg, breakdownCache);
+
             job.DeltaPct = null;
             job.DeltaStr = "";
-            if (job.Status == "completed" && job.PrintDuration > 10 && ParseTimeStrToSeconds(job.TimeEstStr) is { } estimatedSec)
+            if (isWhole && job.PrintDuration > 10 && ParseTimeStrToSeconds(job.TimeEstStr) is { } estimatedSec)
             {
                 var delta = (job.PrintDuration - estimatedSec) / estimatedSec * 100.0;
                 job.DeltaPct = delta;
                 job.DeltaStr = delta.ToString("+0.0;-0.0;0.0", CultureInfo.InvariantCulture) + "%"; // Never "-0.0%"
             }
-
-            // A print stopped before the first extrusion can log only its initial retraction
-            var extrudedMm = Math.Max(GetUsage("filament_used"), 0.0);
-            job.FilamentMm = Math.Round(extrudedMm, 1);
-            job.FilamentM = Math.Round(extrudedMm / 1000.0, 2);
-            // Completed prints follow the slicer weight, the others only what was really extruded
-            var followsPlan = job.Status == "completed" && job.PlannedG > 0;
-            var usedG = followsPlan ? job.PlannedG : extrudedMm / 1000.0 * job.GramsPerMeter;
-            SetUsage(job, usedG, extrudedMm / 1000.0, costPerKg, breakdownCache);
             // A record without end time was never closed: its zeros are missing data, not real values
             job.UsageRecorded = job.FilamentG > 0 || job.PrintDuration > 0 || GetUsage("end_time") > 0;
         }
+
+        /// <summary>
+        /// The history does not tell whether some objects were excluded during a print. Both its filament and its time
+        /// are then well below the plan. One of them is not enough: the purge of the colors can be missing from the
+        /// filament, a higher speed shortens the time.
+        /// </summary>
+        private static bool HasExcludedObjects(PrintJob job, double extrudedG) =>
+            extrudedG > 0 && extrudedG < job.PlannedG * PartialPrintRatio &&
+            job.PrintDuration < ParseTimeStrToSeconds(job.TimeEstStr) * PartialPrintRatio;
 
         /// <summary>
         /// Sets weight and cost of a job, split among slots and features in the proportions of the whole file:
@@ -976,12 +1007,15 @@ namespace SparkXPrintConsole
             return value.ValueKind == JsonValueKind.Number ? value.GetDouble() : 0.0;
         }
 
+        private static string GetProjectName(string filename) =>
+            filename.Length > 0 ? CleanProjectName(filename) : "File sconosciuto";
+
         private static string CleanProjectName(string filename)
         {
             var name = Path.GetFileName(filename);
             name = Regex.Replace(name, @"_plate_\d+\.gcode$", "", RegexOptions.IgnoreCase);
             name = Regex.Replace(name, @"\.gcode(?:\.3mf)?$", "", RegexOptions.IgnoreCase);
-            name = Regex.Replace(name, @"_(?:PLA|PETG|ABS|TPU|ASA)(?:_[0-9dhms]+)?$", "", RegexOptions.IgnoreCase);
+            name = SlicerSuffix.Replace(name, "");
             name = Regex.Replace(name, @"\.stl$", "", RegexOptions.IgnoreCase);
             name = name.Replace('_', ' ').Replace('+', ' ').Trim();
             return string.IsNullOrEmpty(name) ? Path.GetFileName(filename) : name;

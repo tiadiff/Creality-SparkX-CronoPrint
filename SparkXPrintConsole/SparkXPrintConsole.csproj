@@ -6,9 +6,9 @@
     <Nullable>enable</Nullable>
     <UseWindowsForms>true</UseWindowsForms>
     <ImplicitUsings>enable</ImplicitUsings>
-    <Version>1.4.0</Version>
-    <AssemblyVersion>1.4.0.0</AssemblyVersion>
-    <FileVersion>1.4.0.0</FileVersion>
+    <Version>1.5.0</Version>
+    <AssemblyVersion>1.5.0.0</AssemblyVersion>
+    <FileVersion>1.5.0.0</FileVersion>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <AssemblyTitle>SparkX i7 Console</AssemblyTitle>
   </PropertyGroup>
@@ -33,13 +33,14 @@
 
   <!-- The ZIP of a release: dotnet build SparkXPrintConsole -c Release -t:ReleaseZip
        The output folder can still have the settings and the history that the console kept there before 1.4.0, so it
-       is not the one to zip -->
+       is not the one to zip. ContinuousIntegrationBuild keeps the folder of the sources, with the name of the
+       user, out of the program -->
   <Target Name="ReleaseZip">
     <PropertyGroup>
       <ReleaseFolder>$(MSBuildProjectDirectory)\obj\ReleaseZip\</ReleaseFolder>
     </PropertyGroup>
     <RemoveDir Directories="$(ReleaseFolder)" />
-    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Publish" Properties="Configuration=Release;PublishDir=$(ReleaseFolder)" />
+    <MSBuild Projects="$(MSBuildProjectFullPath)" Targets="Publish" Properties="Configuration=Release;PublishDir=$(ReleaseFolder);ContinuousIntegrationBuild=true" />
     <ZipDirectory SourceDirectory="$(ReleaseFolder)" DestinationFile="$(MSBuildProjectDirectory)\..\v$(Version).zip" Overwrite="true" />
   </Target>
 

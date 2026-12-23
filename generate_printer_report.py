@@ -55,6 +55,17 @@ TAIL_BYTES = 160 * 1024
 READ_TIMEOUT = 10
 FIRST_VALID_TIME = 1704067200  # 2024-01-01: the printer writes older dates until it gets the time from the network
 RESUME_TOLERANCE_SEC = 120
+PARTIAL_PRINT_RATIO = 0.9
+
+# What the slicer adds to the name of a project: the material and the expected time. The time can be missing only after
+# the common materials: the others look like a word of the user, as in "supporto_pc".
+MATERIAL_GRADE = r"(?:-(?:CF|GF|AERO|AMS|HF|HS|HT|ESD|FR|S)\d*)?"
+SLICER_SUFFIX = re.compile(
+    r"_(?:"
+    rf"(?:PLA|PETG|ABS|TPU|ASA){MATERIAL_GRADE}(?:_[0-9dhms]+)?|"
+    rf"(?:PA\d*|PAHT|PC|PP|PE|PET|PPS|PPA|PVA|HIPS|PCTG|PVB|BVOH|EVA|PHA|FLEX){MATERIAL_GRADE}_(?:\d+[dhms])+"
+    r")$",
+    re.IGNORECASE)
 
 DETAILS_VERSION = 1  # The one of PrinterService.cs: the console can have read the same details
 NOT_AVAILABLE = "N/D"
@@ -186,11 +197,15 @@ def discover_printer_ip(console_ip, port):
 
 # ---------- FORMATTING ----------
 
+def get_project_name(filename):
+    return clean_project_name(filename) if filename else "File sconosciuto"
+
+
 def clean_project_name(filename):
     name = os.path.basename(filename)
     name = re.sub(r"_plate_\d+\.gcode$", "", name, flags=re.IGNORECASE)
     name = re.sub(r"\.gcode(?:\.3mf)?$", "", name, flags=re.IGNORECASE)
-    name = re.sub(r"_(?:PLA|PETG|ABS|TPU|ASA)(?:_[0-9dhms]+)?$", "", name, flags=re.IGNORECASE)
+    name = SLICER_SUFFIX.sub("", name)
     name = re.sub(r"\.stl$", "", name, flags=re.IGNORECASE)
     name = name.replace("_", " ").replace("+", " ").strip()
     return name or os.path.basename(filename)
@@ -494,7 +509,10 @@ def fetch_history_jobs(base_url):
 
 
 def find_running_job_id(base_url, jobs):
-    """ID of the job being printed: records left "in_progress" by a power cut do not count."""
+    """ID of the job being printed, or of the one that has just ended: the printer closes its record a little later.
+
+    Records left "in_progress" by a power cut do not count: the printer is then in "standby".
+    """
     # The IDs always grow, while the clock of the printer can be wrong until it reaches the network
     latest = max(jobs, key=lambda job: int(job["job_id"], 16), default=None)
     if latest is None or latest.get("status") != "in_progress":
@@ -503,7 +521,7 @@ def find_running_job_id(base_url, jobs):
         print_stats = fetch_moonraker(base_url, "printer/objects/query?print_stats")["status"]["print_stats"]
     except (OSError, HTTPException, RuntimeError, LookupError):
         return latest["job_id"]
-    if print_stats.get("state") not in ("printing", "paused"):
+    if print_stats.get("state") not in ("printing", "paused", "complete", "cancelled", "error"):
         return None
     active_file = os.path.basename(print_stats.get("filename") or "")
     latest_file = os.path.basename(latest.get("filename") or "")
@@ -623,6 +641,17 @@ def choose_details(known, read):
     return {name: chosen.get(name, unknown) for name, unknown in UNKNOWN_DETAILS.items()}
 
 
+def has_excluded_objects(details, extruded_g, print_duration):
+    """The history does not tell whether some objects were excluded during a print.
+
+    Both its filament and its time are then well below the plan. One of them is not enough: the purge of the colors can be
+    missing from the filament, a higher speed shortens the time.
+    """
+    estimated_sec = parse_time_str_to_seconds(details["time_est_str"]) or 0
+    return (0 < extruded_g < details["planned_g"] * PARTIAL_PRINT_RATIO
+            and print_duration < estimated_sec * PARTIAL_PRINT_RATIO)
+
+
 def build_job(record, details, running_job_id, resumed_jobs, breakdown_cache):
     """Complete the details of a file with what the history tells about one of its prints."""
     job_id = record["job_id"]
@@ -639,18 +668,19 @@ def build_job(record, details, running_job_id, resumed_jobs, breakdown_cache):
     if status == "in_progress" and job_id != running_job_id:
         status = "interrupted"
 
-    delta_pct = None
-    delta_str = ""
-    estimated_sec = parse_time_str_to_seconds(details["time_est_str"])
-    if status == "completed" and print_duration > 10 and estimated_sec:
-        delta_pct = (print_duration - estimated_sec) / estimated_sec * 100
-        delta_str = f"{delta_pct:+.1f}%" if round(delta_pct, 1) else "0.0%"  # Never "-0.0%"
-
     # A print stopped before the first extrusion can log only its initial retraction
     extruded_m = max(usage.get("filament_used") or 0, 0) / 1000
     # Completed prints follow the slicer weight, the others only what was really extruded
-    follows_plan = status == "completed" and details["planned_g"] > 0
-    used_g = round(details["planned_g"] if follows_plan else extruded_m * details["grams_per_meter"], 2)
+    extruded_g = extruded_m * details["grams_per_meter"]
+    is_whole = status == "completed" and not has_excluded_objects(details, extruded_g, print_duration)
+    used_g = round(details["planned_g"] if is_whole and details["planned_g"] > 0 else extruded_g, 2)
+
+    delta_pct = None
+    delta_str = ""
+    estimated_sec = parse_time_str_to_seconds(details["time_est_str"])
+    if is_whole and print_duration > 10 and estimated_sec:
+        delta_pct = (print_duration - estimated_sec) / estimated_sec * 100
+        delta_str = f"{delta_pct:+.1f}%" if round(delta_pct, 1) else "0.0%"  # Never "-0.0%"
 
     return {
         **details,
@@ -660,7 +690,7 @@ def build_job(record, details, running_job_id, resumed_jobs, breakdown_cache):
         "resumed_by": resumed_by,
         "filename": filename,
         "file_exists": record.get("exists") is not False,
-        "project_name": clean_project_name(filename) if filename else "File sconosciuto",
+        "project_name": get_project_name(filename),
         "status": status,
         "status_group": get_status_group(status),
         "status_label": get_status_label(status),
@@ -689,6 +719,7 @@ def build_archived_job(known, file_sizes, breakdown_cache):
     return {
         **known,
         "is_archived": True,
+        "project_name": get_project_name(known["filename"]),
         # Another file can have the same name
         "file_exists": size is not None and known["file_size_mb"] in (NOT_AVAILABLE, format_megabytes(size)),
         "status": status,

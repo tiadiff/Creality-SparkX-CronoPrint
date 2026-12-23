@@ -1,6 +1,4 @@
 using System.Collections.Generic;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace SparkXPrintConsole
@@ -17,6 +15,10 @@ namespace SparkXPrintConsole
         /// <summary>Unix time of the last time, 0 when nobody has recorded one yet.</summary>
         [JsonPropertyName("done_at")]
         public double DoneAt { get; set; }
+
+        /// <summary>Hours of the prints after that time that the user has deleted from the history.</summary>
+        [JsonPropertyName("deleted_hours")]
+        public double DeletedHours { get; set; }
     }
 
     /// <summary>What the printer needs every so many hours of print. The page counts the hours, from the history.</summary>
@@ -24,17 +26,10 @@ namespace SparkXPrintConsole
     {
         private const string PlanFile = "maintenance.json";
 
-        private static readonly JsonSerializerOptions FileFormat = new()
-        {
-            WriteIndented = true,
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-        };
-
         /// <summary>The plan of the user, or one to start from.</summary>
         public static List<MaintenanceTask> Load() => UserData.ReadJson<List<MaintenanceTask>>(PlanFile) ?? CreateFirstPlan();
 
-        public static void Save(List<MaintenanceTask> tasks) =>
-            UserData.Write(PlanFile, JsonSerializer.Serialize(tasks, FileFormat));
+        public static void Save(List<MaintenanceTask> tasks) => UserData.WriteJson(PlanFile, tasks);
 
         /// <summary>
         /// The hours are only a starting point: for the i7 Creality gives none, and asks to follow the message that the

@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text.Encodings.Web;
-using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace SparkXPrintConsole
@@ -20,12 +18,6 @@ namespace SparkXPrintConsole
         }
 
         private const string NotesFile = "job_notes.json";
-
-        private static readonly JsonSerializerOptions FileFormat = new()
-        {
-            WriteIndented = true,
-            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
-        };
 
         /// <summary>Notes about the given jobs, by the key of the job.</summary>
         public static Dictionary<string, string> Find(IEnumerable<PrintJob> jobs)
@@ -54,8 +46,7 @@ namespace SparkXPrintConsole
             if (notes.RemoveAll(note => jobs.Any(note.IsAbout)) > 0) Store(notes);
         }
 
-        private static void Store(List<JobNote> notes) =>
-            UserData.Write(NotesFile, JsonSerializer.Serialize(notes, FileFormat));
+        private static void Store(List<JobNote> notes) => UserData.WriteJson(NotesFile, notes);
 
         private static List<JobNote> Load() => UserData.ReadJson<List<JobNote>>(NotesFile) ?? new();
     }

@@ -24,13 +24,25 @@ namespace SparkXPrintConsole
 
         private const int DWMWA_USE_IMMERSIVE_DARK_MODE = 20;
         private const int FailuresBeforeOffline = 3;
-        private static readonly TimeSpan HistoryUpdateDelay = TimeSpan.FromSeconds(3);
+
+        /// <summary>With the PC asleep nobody asks the printer: in more time than this a print can start and end unseen.</summary>
+        private static readonly TimeSpan UnseenTime = TimeSpan.FromMinutes(2);
+
+        /// <summary>The printer writes its history some time after a change of state: when it is still old, it is read again.</summary>
+        private static readonly TimeSpan[] HistoryUpdateDelays =
+        {
+            TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(12), TimeSpan.FromSeconds(45)
+        };
 
         /// <summary>A shorter pause is not worth a notice: the printer went on, or somebody is next to it.</summary>
         private static readonly TimeSpan PauseToNotify = TimeSpan.FromMinutes(1);
 
+        /// <summary>When the page closes twice in so little time, the user decides whether to try again.</summary>
+        private static readonly TimeSpan PageFailureInterval = TimeSpan.FromSeconds(30);
+
         private readonly DesktopStatus _desktop;
         private WebView2? _webView;
+        private DateTime _lastPageFailure = DateTime.MinValue;
         private AppSettings _settings = new();
         private List<PrintJob> _currentJobs = new();
         private readonly System.Windows.Forms.Timer _pollTimer = new();
@@ -53,6 +65,7 @@ namespace SparkXPrintConsole
 
         /// <summary>Last answer of the printer, null before the first one.</summary>
         private LivePrinterStatus? _lastStatus = null;
+        private DateTime _lastAnswerUtc = DateTime.MinValue;
 
         /// <summary>Print in progress at the last sync, until its end is told.</summary>
         private PrintJob? _runningJob = null;
@@ -92,15 +105,7 @@ namespace SparkXPrintConsole
             this.StartPosition = FormStartPosition.CenterScreen;
             this.BackColor = Color.FromArgb(7, 9, 12);
 
-            _webView = new WebView2
-            {
-                Dock = DockStyle.Fill,
-                DefaultBackgroundColor = this.BackColor, // No white flash before the page
-                AllowExternalDrop = false // A file dropped by mistake would replace the console
-            };
-            this.Controls.Add(_webView);
-
-            this.Load += MainForm_Load;
+            this.Load += async (s, e) => await OpenPageAsync();
         }
 
         /// <summary>Window size for the scale of the screen, never larger than the screen itself.</summary>
@@ -123,10 +128,9 @@ namespace SparkXPrintConsole
             catch { }
         }
 
-        private async void MainForm_Load(object? sender, EventArgs e)
+        /// <summary>A new control starts new processes: this opens the page again too, when the ones it had are gone.</summary>
+        private async Task OpenPageAsync()
         {
-            if (_webView == null) return;
-
             try
             {
                 var wwwroot = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "wwwroot");
@@ -136,22 +140,62 @@ namespace SparkXPrintConsole
                     return;
                 }
 
-                var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Path.GetTempPath(), "SparkXPrintConsole_UserData"));
-                await _webView.EnsureCoreWebView2Async(env);
+                var webView = new WebView2
+                {
+                    Dock = DockStyle.Fill,
+                    DefaultBackgroundColor = this.BackColor, // No white flash before the page
+                    AllowExternalDrop = false // A file dropped by mistake would replace the console
+                };
+                _webView = webView;
+                this.Controls.Add(webView);
 
-                _webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
-                _webView.NavigationCompleted += OnNavigationCompleted;
-                WatchCamera(_webView);
+                var env = await CoreWebView2Environment.CreateAsync(null, Path.Combine(Path.GetTempPath(), "SparkXPrintConsole_UserData"));
+                await webView.EnsureCoreWebView2Async(env);
+
+                webView.CoreWebView2.WebMessageReceived += OnWebMessageReceived;
+                webView.CoreWebView2.ProcessFailed += async (_, failure) => await RecoverPageAsync(webView, failure);
+                webView.NavigationCompleted += OnNavigationCompleted;
+                WatchCamera(webView);
 
                 // Not a ".local" name: it would be searched in the network first, and the page would show two seconds later
-                _webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
+                webView.CoreWebView2.SetVirtualHostNameToFolderMapping(
                     "sparkx.example", wwwroot, CoreWebView2HostResourceAccessKind.Allow);
-                _webView.CoreWebView2.Navigate("http://sparkx.example/index.html");
+                webView.CoreWebView2.Navigate("http://sparkx.example/index.html");
             }
             catch (Exception ex)
             {
+                if (IsDisposed) return; // Closed in the meantime
                 MessageBox.Show(this, $"Inizializzazione WebView2 fallita: {ex.Message}", "Errore", MessageBoxButtons.OK, MessageBoxIcon.Error);
             }
+        }
+
+        /// <summary>Without its processes the page would stay empty, while the console goes on.</summary>
+        private async Task RecoverPageAsync(WebView2 webView, CoreWebView2ProcessFailedEventArgs failure)
+        {
+            if (failure.ProcessFailedKind == CoreWebView2ProcessFailedKind.FrameRenderProcessExited)
+            {
+                foreach (var frame in failure.FrameInfosForFailedProcess) PostCameraContent(frame.Name, isError: true);
+                return;
+            }
+
+            var isPageGone = failure.ProcessFailedKind is
+                CoreWebView2ProcessFailedKind.RenderProcessExited or CoreWebView2ProcessFailedKind.BrowserProcessExited;
+            await Task.Yield(); // The control cannot be disposed during one of its events
+            if (!isPageGone || IsDisposed || webView != _webView) return;
+
+            _webView = null;
+            webView.Dispose();
+
+            var isRepeated = DateTime.Now - _lastPageFailure < PageFailureInterval;
+            _lastPageFailure = DateTime.Now;
+            if (isRepeated)
+            {
+                var answer = MessageBox.Show(
+                    this, "La pagina della console si è chiusa di nuovo in modo imprevisto. Riaprirla?", this.Text,
+                    MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+                if (answer != DialogResult.Yes) return;
+            }
+            await OpenPageAsync();
         }
 
         /// <summary>
@@ -161,14 +205,16 @@ namespace SparkXPrintConsole
         private void WatchCamera(WebView2 webView)
         {
             webView.CoreWebView2.FrameCreated += (_, created) =>
-                created.Frame.ContentLoading += (_, content) =>
-                    PostJsonToWeb(new { type = "camera_content", frameId = created.Frame.Name, isError = content.IsErrorPage });
+                created.Frame.ContentLoading += (_, content) => PostCameraContent(created.Frame.Name, content.IsErrorPage);
 
             webView.KeyDown += (_, key) =>
             {
                 if (key.KeyCode == Keys.Escape) PostJsonToWeb(new { type = "escape_pressed" });
             };
         }
+
+        private void PostCameraContent(string frameId, bool isError) =>
+            PostJsonToWeb(new { type = "camera_content", frameId, isError });
 
         private async void OnNavigationCompleted(object? sender, CoreWebView2NavigationCompletedEventArgs e)
         {
@@ -178,6 +224,7 @@ namespace SparkXPrintConsole
 
             var (notes, notesError) = ReadNotes();
             var (maintenance, maintenanceError) = TryRead(MaintenancePlan.Load);
+            var (spools, spoolsError) = TryRead(SpoolRack.Load);
             var initPayload = new
             {
                 type = "init",
@@ -192,6 +239,8 @@ namespace SparkXPrintConsole
                 viewMode = _settings.LastViewMode,
                 maintenance,
                 maintenanceError,
+                spools,
+                spoolsError,
                 dataFolder = UserData.Folder
             };
             PostJsonToWeb(initPayload);
@@ -317,13 +366,15 @@ namespace SparkXPrintConsole
         {
             if (status.IsConnected)
             {
-                // A print that started or ended changed the history, and so may have done the time without connection
-                var isHistoryOld = _isOffline || (_lastStatus != null && !status.IsSamePrint(_lastStatus));
+                // A print that started or ended changed the history, and so may have done the time without answers
+                var isUnseen = DateTime.UtcNow - _lastAnswerUtc > UnseenTime;
+                var isHistoryOld = _isOffline || (_lastStatus != null && (isUnseen || !status.IsSamePrint(_lastStatus)));
 
                 NotifyLongPause(status);
                 _isOffline = false;
                 _consecutivePollFailures = 0;
                 _lastStatus = status;
+                _lastAnswerUtc = DateTime.UtcNow;
                 if (isHistoryOld) _ = SyncSoonAsync();
             }
             else
@@ -364,15 +415,19 @@ namespace SparkXPrintConsole
             }
         }
 
-        /// <summary>To be called after every sync: the history tells how the print that was running ended.</summary>
-        private void NotifyPrintEnd()
+        /// <summary>
+        /// To be called after every sync: the history tells how the print that was running ended. Until the printer had all
+        /// the time it needs, a print without its usage is one that the printer has not closed yet: afterwards it is one that
+        /// a power cut interrupted.
+        /// </summary>
+        private void NotifyPrintEnd(bool isHistoryFinal = false)
         {
             var endedJob = _currentJobs.FirstOrDefault(job => job.Key == _runningJob?.Key && job.Status != "in_progress");
             if (endedJob is { IsArchived: true })
             {
                 _runningJob = null; // The printer has forgotten it: nobody can tell how it ended
             }
-            else if (endedJob is { UsageRecorded: true }) // Without its usage the printer has not closed the job yet
+            else if (endedJob != null && (endedJob.UsageRecorded || isHistoryFinal))
             {
                 _runningJob = null;
                 if (_settings.NotifyPrintEvents) _desktop.NotifyPrintEnd(endedJob);
@@ -418,11 +473,25 @@ namespace SparkXPrintConsole
                 "summary", "archive");
         }
 
-        /// <summary>The printer writes its history a moment after the change of state.</summary>
         private async Task SyncSoonAsync()
         {
-            await Task.Delay(HistoryUpdateDelay);
-            await SyncWithPrinterAsync(repeatIfRunning: true);
+            foreach (var delay in HistoryUpdateDelays)
+            {
+                await Task.Delay(delay);
+                if (_isOffline) return; // The history is read when the printer comes back
+
+                await SyncWithPrinterAsync(repeatIfRunning: true);
+                if (!IsHistoryBehind()) return;
+            }
+            NotifyPrintEnd(isHistoryFinal: true);
+        }
+
+        /// <summary>The history does not know yet that a print has started, or how it ended.</summary>
+        private bool IsHistoryBehind()
+        {
+            var isPrinting = _lastStatus?.PrintingFile.Length > 0;
+            var hasPrint = _currentJobs.Any(job => job.Status == "in_progress");
+            return isPrinting != hasPrint || (!isPrinting && _runningJob != null);
         }
 
         /// <summary>Reads the history from the printer. What changes during a sync may need another one.</summary>
@@ -722,6 +791,16 @@ namespace SparkXPrintConsole
                 case "maintenance_changed":
                     var tasks = message.GetProperty("tasks").Deserialize<List<MaintenanceTask>>() ?? new();
                     SaveFile("maintenance", "Manutenzione non salvata", () => MaintenancePlan.Save(tasks));
+                    break;
+
+                case "spools_changed":
+                    var spools = message.GetProperty("spools").Deserialize<List<Spool>>() ?? new();
+                    SaveFile("spools", "Bobine non salvate", () => SpoolRack.Save(spools));
+                    break;
+
+                case "spool_short":
+                    var warning = message.GetProperty("text").GetString() ?? "";
+                    if (_settings.NotifyPrintEvents) _desktop.Notify("Filamento in esaurimento", warning, ToolTipIcon.Warning);
                     break;
 
                 case "open_data_folder":

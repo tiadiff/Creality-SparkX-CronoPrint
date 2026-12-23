@@ -1,5 +1,34 @@
 # Changelog
 
+## 2026-12-23 (v1.5.0)
+### Added
+- Added the spools (`SpoolRack.cs`, `spools.json`): the `Bobine` window tells how much filament is left on the ones in use, by what the prints of the history and the one in progress have taken since each spool was loaded. `Nuova bobina` starts again from a full one; weight, day and time can be corrected. The button tells how many spools are running out.
+- Added the warning that a spool may not be enough for the print in progress, next to the live status and as a Windows notice, and for a reprint, in its confirmation.
+- Added a menu to the icon in the notification area, which opens or closes the console.
+- Opened the page again by itself when its processes end unexpectedly, instead of leaving the window empty; when it happens twice within 30 seconds, the console asks first. A camera that ends the same way is tried again like one that does not answer.
+- Added to the inspector the planned weight of the prints that used less filament than their file (`36,1 g di 86,0 g previsti`).
+- Added the icon of the console to the tab of the report.
+### Changed
+- Added the color to the names of the filaments, in Italian (`PETG blu`), in rankings, spools, notices and in the confirmation of a reprint.
+- Wrote `Ugello` instead of `Nozzle` in the whole interface.
+- Showed in red the prints stopped by an error or by Klipper, apart from the ones that the user cancelled.
+- Removed material and time from the project names of more materials (PLA-CF, PA, PC, PVA and others), also for the archived jobs.
+- Raised the contrast of the faintest texts.
+- Added v1.5.0 release notes to `README.md` and prepared GitHub release `v1.5.0`.
+### Fixed
+- Read the history again after 3, 12 and 45 seconds when the printer has not updated it yet: the start or the end of a print could stay unseen until the next sync.
+- Stopped showing a print that has just ended as interrupted, with no filament, until the printer closes its record.
+- Told the end of the prints that a power cut interrupted: the printer never records their usage, and the notice waited for it forever.
+- Read the history when the PC wakes up: a print could start and end while it was asleep.
+- Counted only the filament really extruded by the prints completed without some of their objects, instead of the whole plan, and left them out of the comparison with the slicer estimate. The printer does not record which objects were excluded: filament and time have both to be below 90% of the plan.
+- Counted in the hours of the maintenance also the jobs that the user deletes from the history: the printer worked all the same.
+- Used the grams per meter of an older history only when a filament can have them (from 2.0 to 3.5): the length can leave out the purge of the colors.
+- Kept the messages of the page from covering the buttons of its windows: those that do not come from the open window wait until it closes.
+- Printed the page and its PDF with white margins instead of a black frame.
+- Accepted the day of a maintenance task emptied from the keyboard.
+- Left out the color code of the filaments whose color is unknown: the grey of the placeholder looked like a real one.
+- Kept the folder of the sources, with the name of the Windows user, out of the program of the release.
+
 ## 2026-12-22 (v1.4.0)
 ### Added
 - Added the maintenance plan (`MaintenancePlan.cs`): the `Manutenzione` button tells how many tasks are due, by the hours of print that the history counts since the last time; the tasks can be added, changed, deleted and marked as done. The intervals of the first plan are only a starting point, not figures of the manufacturer.

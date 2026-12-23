@@ -18,18 +18,28 @@ namespace SparkXPrintConsole
 
         private readonly Form _window;
         private readonly NotifyIcon _trayIcon;
+        private readonly ContextMenuStrip _trayMenu = new();
         private readonly ITaskbarList3? _taskbar;
 
         public DesktopStatus(Form window)
         {
             _window = window;
+
+            var openItem = _trayMenu.Items.Add("Apri", null, (s, e) => BringToFront(_window.Handle));
+            openItem.Font = new Font(openItem.Font, FontStyle.Bold); // What a click on the icon does
+            _trayMenu.Items.Add("Chiudi", null, (s, e) => CloseWindow());
+
             _trayIcon = new NotifyIcon
             {
                 Icon = new Icon(window.Icon!, SystemInformation.SmallIconSize),
                 Text = AppName,
+                ContextMenuStrip = _trayMenu,
                 Visible = true
             };
-            _trayIcon.MouseClick += (s, e) => BringToFront(_window.Handle);
+            _trayIcon.MouseClick += (s, e) =>
+            {
+                if (e.Button == MouseButtons.Left) BringToFront(_window.Handle); // The right button opens the menu
+            };
             _trayIcon.BalloonTipClicked += (s, e) => BringToFront(_window.Handle);
 
             try
@@ -44,6 +54,14 @@ namespace SparkXPrintConsole
         {
             _trayIcon.Icon?.Dispose();
             _trayIcon.Dispose();
+            _trayMenu.Dispose();
+        }
+
+        /// <summary>A dialog of the console that is still open needs its answer first.</summary>
+        private void CloseWindow()
+        {
+            if (_window.CanFocus) _window.Close();
+            else BringToFront(_window.Handle);
         }
 
         public void Show(LivePrinterStatus status)
@@ -70,10 +88,13 @@ namespace SparkXPrintConsole
             var reason = title.EndsWith(job.StatusLabel, StringComparison.OrdinalIgnoreCase) ? "" : job.StatusLabel;
             var grams = job.FilamentG.ToString("0.#", PrinterService.Italian);
             var cost = job.FilamentCostEur.ToString("F2", PrinterService.Italian);
+            var outcome = job.UsageRecorded
+                ? Join(reason, job.PrintDurationStr, $"{grams} g", $"€{cost}")
+                : "La stampante si è spenta o riavviata: il consumo non è stato registrato.";
 
             Notify(
                 title,
-                $"{Shorten(job.ProjectName, MaxProjectLength)}\n{Join(reason, job.PrintDurationStr, $"{grams} g", $"€{cost}")}",
+                $"{Shorten(job.ProjectName, MaxProjectLength)}\n{outcome}",
                 job.Status == "completed" ? ToolTipIcon.Info : ToolTipIcon.Warning);
         }
 

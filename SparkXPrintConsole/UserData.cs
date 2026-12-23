@@ -2,13 +2,14 @@ using System;
 using System.Diagnostics;
 using System.IO;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace SparkXPrintConsole
 {
     /// <summary>
-    /// Folder of what has to outlive the program: settings, history, notes and maintenance stay in the profile of the
-    /// user, so a new version of the console, unzipped anywhere, goes on with them.
+    /// Folder of what has to outlive the program: settings, history, notes, maintenance and spools stay in the profile of
+    /// the user, so a new version of the console, unzipped anywhere, goes on with them.
     /// </summary>
     public static class UserData
     {
@@ -17,6 +18,13 @@ namespace SparkXPrintConsole
 
         private const string LockFile = "console.lock";
         private const int SharingViolation = unchecked((int)0x80070020);
+
+        /// <summary>Easy to read, and to correct by hand.</summary>
+        private static readonly JsonSerializerOptions FileFormat = new()
+        {
+            WriteIndented = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+        };
 
         private static readonly string DefaultFolder = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "SparkXPrintConsole");
@@ -64,6 +72,9 @@ namespace SparkXPrintConsole
         }
 
         public static void Write(string filename, string text) => SafeFile.WriteAllText(PathOf(filename), text);
+
+        public static void WriteJson<T>(string filename, T content) =>
+            Write(filename, JsonSerializer.Serialize(content, FileFormat));
 
         /// <summary>Renames a damaged file, that somebody could still repair. Returns its new path.</summary>
         public static string SetAside(string filename)

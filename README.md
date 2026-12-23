@@ -69,10 +69,11 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 
 ### 4. Live Print Status, Chamber Camera & Windows Notices
 * **Expected End:** Shows the time left and the expected end of the print in progress, weighing the slicer estimate against the real pace of the print.
-* **Progress Outside the Page:** Repeats the progress in the window title, on the taskbar and in the notification area.
-* **Windows Notices:** Tells when a print ends, is interrupted or stays paused for more than a minute. The notices can be turned off in the settings.
+* **Progress Outside the Page:** Repeats the progress in the window title, on the taskbar and in the notification area, where a menu opens or closes the console.
+* **Windows Notices:** Tells when a print ends, is interrupted, stays paused for more than a minute or may run out of filament. The notices can be turned off in the settings.
 * **Automatic Sync:** Updates the history when a print starts or ends, and when the printer is back online.
 * **Prints Ended Meanwhile:** After a time without the console or the printer, lists the prints that ended since the last sync, with their outcome and a link to each one.
+* **Page Recovery:** When the processes of the page end unexpectedly, the console opens it again by itself. If it happens twice within 30 seconds, it asks first.
 * **Chamber Camera:** Directly embeds the printer's WebRTC video stream (port 8000) alongside active print metrics, with a single-click full-screen modal viewport and backdrop blur for detailed first-layer and print progress monitoring. A camera that does not answer is tried again every 30 seconds.
 
 ### 5. Comprehensive Print Telemetry Views
@@ -87,6 +88,7 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 * **Archive:** The jobs that the printer removes from its history stay in the console, marked with 🗄️. They still count in the statistics, the text search finds them as `archivio`, and they can be deleted one by one or all together.
 * **Filters & Totals:** Status, period, nozzle, supports, and text search (`0,4` or `0.4`) apply to every view. A bar shows how many jobs they keep, with their totals, and the CSV export writes only those jobs, in the same order and with the separators of the PC language.
 * **Resumed Prints Counted Once:** The record of a print resumed after an interruption already includes what came before: its time and filament are counted once, and the Inspector drawer links the two jobs.
+* **Excluded Objects:** The printer does not record the objects that are excluded during a print. When filament and time of a completed print are both below 90% of the slicer plan, the job counts only what it really extruded, and the Inspector drawer shows the planned weight next to it.
 
 ![Statistics view](docs/statistics.png)
 
@@ -95,16 +97,23 @@ Instead of saturating Wi-Fi networks by transferring full G-code files, CronoPri
 *The prints in the screenshots are made up.*
 
 ### 6. Maintenance Plan
-* **Hours from the History:** The `Manutenzione` window lists what the printer needs every so many hours of print, such as cleaning the nozzle or greasing the Z screws. The hours since the last time are counted from the print history, and the button tells how many tasks are due.
+* **Hours from the History:** The `Manutenzione` window lists what the printer needs every so many hours of print, such as cleaning the nozzle or greasing the Z screws. The hours since the last time are counted from the print history, jobs deleted by the user included, and the button tells how many tasks are due.
 * **A Plan to Adapt:** The tasks can be added, changed and deleted. Each one counts from the day written in it, and `Fatta oggi` starts it again from now; without a day it is never due. The intervals of the first plan are only a starting point, not figures of the manufacturer: for the SparkX i7, Creality asks to follow the message that the printer shows when it needs oil.
 
 ![Maintenance window](docs/maintenance.png)
 
-### 7. Extended Italian Localization & Typographic Contrast
+### 7. Filament Spools
+* **What Is Left:** The `Bobine` window tells how much filament is left on the spools in use. Every print of the history, and the one in progress, takes what it used from the spool with the same filament name and color in the slicer: two spools of the same filament and color count as one.
+* **A New Spool:** `Nuova bobina` starts again from 1000 g. Weight, day and time can be corrected, for a spool of another size, already on the printer or just weighed; the weight never includes the empty spool.
+* **Before It Runs Out:** The button tells how many spools have less than 100 g, or not enough for the print in progress. In the second case a line next to the live status and a Windows notice tell it too, and the confirmation of a reprint checks the spools it needs.
+
+![Spools window](docs/spools.png)
+
+### 8. Extended Italian Localization & Typographic Contrast
 * Italian extended date format (e.g., `Lunedi 7 Gennaio 2026, 17:32`).
 * Distinct, unambiguous badge labels for `Ugello` (Nozzle), `Layer` (Height), `Infill` (Density/Pattern), and `Supporti` (Supports).
 
-### 8. Standalone HTML Snapshot Generator
+### 9. Standalone HTML Snapshot Generator
 * Includes a lightweight Python script (`generate_printer_report.py`) and Windows batch runner (`Genera_Report_Stampe.bat`) to generate offline, self-contained HTML reports (`printer_history.html`) with full multi-filament and breakdown visualization without compiling .NET binaries.
 * The report is the page of the console (`SparkXPrintConsole/wwwroot/index.html`) filled with the data: it has the same views, filters and statistics, without the actions that need the printer.
 * What the console remembers completes it: the archived jobs, the details of the files deleted from the printer, and the feature breakdowns. The personal notes stay out, because a report is made to be shared.
@@ -148,6 +157,7 @@ The console keeps its data in `%APPDATA%\SparkXPrintConsole`, where every versio
 | `feature_breakdown_cache.json` | Feature breakdowns already calculated |
 | `job_notes.json` | Personal notes |
 | `maintenance.json` | Maintenance plan |
+| `spools.json` | Spools in use |
 
 The environment variable `SPARKX_CONSOLE_DATA` chooses another folder, for console and report. Use one for each printer: in the same folder, the history of the second one would join that of the first.
 
@@ -179,6 +189,16 @@ This queries Moonraker, extracts G-code metadata, produces `printer_history.html
 ---
 
 ## Release Notes
+
+### Version 1.5.0
+- Added the spools: how much filament is left on the ones in use, with a warning when one may not be enough for the print in progress or for a reprint.
+- Added a menu to the icon in the notification area, and made the page open again by itself when its processes end unexpectedly.
+- Read the history again until the printer has updated it: a print that has just ended is no longer shown as interrupted, without its filament.
+- Told the end of the prints that a power cut interrupted, and of those that ended while the PC was asleep.
+- Counted only the filament really extruded by the prints completed without some of their objects.
+- Counted in the maintenance also the jobs that the user deletes from the history.
+- Added the color to the names of the filaments, wrote `Ugello` in the whole interface, and showed in red the prints stopped by an error.
+- Printed the PDF with white margins, and kept the messages of the page from covering the buttons of its windows.
 
 ### Version 1.4.0
 - Moved settings, history and feature breakdowns to `%APPDATA%\SparkXPrintConsole`, so that a new version, unzipped anywhere, goes on with them.
@@ -228,16 +248,18 @@ This queries Moonraker, extracts G-code metadata, produces `printer_history.html
 │   ├── PrinterService.cs           # Concurrent Moonraker HTTP range parser & live telemetry engine
 │   ├── PrinterDiscovery.cs         # Local network search when the printer changes address
 │   ├── Models.cs                   # Strongly-typed print job & telemetry entities
-│   ├── UserData.cs                 # Data folder in the user profile: settings, history, notes, maintenance
+│   ├── UserData.cs                 # Data folder in the user profile: settings, history, notes, maintenance, spools
 │   ├── AppSettings.cs              # JSON configuration persistence
 │   ├── JobNotes.cs                 # Personal notes about the prints
 │   ├── MaintenancePlan.cs          # What the printer needs every so many hours of print
+│   ├── SpoolRack.cs                # Spools in use, with the filament that was on them at a given time
 │   ├── SafeFile.cs                 # File writes that an interruption cannot leave half done
 │   ├── app.ico                     # Application icon
 │   └── wwwroot/index.html          # High-contrast dark-mode dashboard UI (emerald accents), also used by the report
 ├── docs/statistics.png             # Statistics view shown in this document
 ├── docs/inspector.png              # Inspector drawer shown in this document
 ├── docs/maintenance.png            # Maintenance window shown in this document
+├── docs/spools.png                 # Spools window shown in this document
 ├── deletable_Avvia_SparkX_Console.bat  # Launcher script: compiles the sources and starts SparkXPrintConsole.exe
 ├── Genera_Report_Stampe.bat        # Batch script: generates standalone printer_history.html & opens browser
 ├── generate_printer_report.py      # Standalone Python Moonraker history & range extractor
