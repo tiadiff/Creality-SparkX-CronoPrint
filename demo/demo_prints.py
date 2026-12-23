@@ -378,14 +378,15 @@ MAINTENANCE = [  # Task, hours between a time and the next one, hours since the 
 ]
 
 
-def moment_when(jobs, amount_of, wanted):
-    """Going back from the newest job, the moment from which their amounts reach the wanted one."""
+def moment_when(jobs, amount_of, wanted, may_exceed=False):
+    """Going back from the newest job, the moment from which their amounts make the wanted one, or a little less."""
     total = 0.0
     moment = jobs[0]["start_time"]
     for job in jobs:
-        if total >= wanted:
+        amount = amount_of(job)
+        if total >= wanted or (total + amount > wanted and not may_exceed):
             break
-        total += amount_of(job)
+        total += amount
         moment = job["start_time"]
     return moment - 1800
 
@@ -421,7 +422,7 @@ def console_data(printer):
             for filament, left in SPOOLS
         ],
         "maintenance.json": [
-            {"name": name, "every_hours": every, "done_at": moment_when(ended, hours_of, since), "deleted_hours": 0}
+            {"name": name, "every_hours": every, "done_at": moment_when(ended, hours_of, since, True), "deleted_hours": 0}
             for name, every, since in MAINTENANCE
         ],
     }

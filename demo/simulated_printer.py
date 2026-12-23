@@ -106,17 +106,21 @@ class SimulatedPrinter:
     # ---------- Print in progress ----------
 
     def start_print(self, path, planned_seconds, planned_millimeters, layers, elapsed=0.0, pause=300, layer_height=0.2, picture=None):
-        """Starts a print, or finds it already started: elapsed are the seconds of print behind it."""
+        """
+        Starts a print, or finds it already started: elapsed are the seconds of print behind it. When its hours take minutes
+        it seems to have started before, or they would not fit between its start and its end.
+        """
         now = time.time()
+        end = now + (planned_seconds - elapsed) / self.speed
         job = {
             "job_id": f"{self.next_id:06X}", "exists": True, "end_time": None, "filament_used": 0.0, "filename": path,
-            "print_duration": 0.0, "status": "in_progress", "start_time": now - elapsed - pause, "total_duration": 0.0,
+            "print_duration": 0.0, "status": "in_progress", "start_time": end - planned_seconds - pause, "total_duration": 0.0,
         }
         self.next_id += 1
         with self.lock:
             self.live = {
                 "path": path, "planned_seconds": planned_seconds, "planned_mm": planned_millimeters, "layers": layers,
-                "layer_height": layer_height, "elapsed": elapsed, "since": now, "pause": pause, "state": "printing", "job": job,
+                "layer_height": layer_height, "elapsed": elapsed, "since": now, "state": "printing", "job": job,
                 "filament_factor": 1.0, "picture": picture,
             }
             self.jobs.insert(0, job)
@@ -154,8 +158,6 @@ class SimulatedPrinter:
 
             def close_job():
                 job = live["job"]
-                if self.speed != 1:  # Its hours have taken minutes: the start moves back, or they would not fit
-                    job["start_time"] = time.time() - elapsed - live["pause"]
                 job.update(
                     status=status, end_time=time.time(), print_duration=elapsed,
                     total_duration=time.time() - job["start_time"], filament_used=self._used_mm(live, elapsed))
