@@ -38,8 +38,11 @@ function closeOverlay() {
     const isInspector = openOverlayId === 'inspectorDrawer';
     const behind = overlayBehind;
     hideOverlay();
-    if (behind) showOverlay(behind);
-    else if (isInspector) returnFromInspector();
+    if (behind) {
+        const origin = focusBeforeOverlay;
+        showOverlay(behind);
+        focusBeforeOverlay = origin;
+    } else if (isInspector) returnFromInspector();
     else focusBeforeOverlay.focus({ preventScroll: true });
 }
 

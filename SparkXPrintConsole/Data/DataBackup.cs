@@ -14,6 +14,9 @@ namespace SparkXPrintConsole
         private const string DayFormat = "yyyy-MM-dd";
         private const int KeptDailyCopies = 10;
 
+        /// <summary>The texts of the files, by their name.</summary>
+        public sealed record Copy(DateTime Time, IReadOnlyDictionary<string, string> Texts);
+
         private static readonly string[] DataFiles =
         {
             AppSettings.SettingsFile, PrinterService.HistoryFile, PrinterService.BreakdownCacheFile,
@@ -67,45 +70,44 @@ namespace SparkXPrintConsole
             }
         }
 
-        /// <summary>
-        /// Puts the data of a copy in the place of the current ones, that go in a copy of their own: returns its path.
-        /// Fails with a message for the user, without changing anything, when the file is not a copy.
-        /// </summary>
-        public static string Restore(string path)
-        {
-            var contents = Read(path);
-            var currentCopy = Path.Combine(Folder, $"sparkx_prima_del_ripristino_{DateTime.Now:yyyy-MM-dd_HHmmss}.zip");
-            Save(currentCopy);
-
-            foreach (var name in DataFiles)
-            {
-                if (contents.TryGetValue(name, out var text)) UserData.Write(name, text);
-                else File.Delete(UserData.PathOf(name)); // There was none at the time
-            }
-            return currentCopy;
-        }
-
-        private static Dictionary<string, string> Read(string path)
+        /// <summary>Content of a copy, with the time it was made. Fails with a message for the user when the file is not one.</summary>
+        public static Copy Open(string path)
         {
             try
             {
                 using var zip = ZipFile.OpenRead(path);
-                var contents = new Dictionary<string, string>();
-                foreach (var name in DataFiles)
-                {
-                    if (zip.GetEntry(name) is not { } entry) continue;
-
-                    using var reader = new StreamReader(entry.Open());
-                    contents[name] = reader.ReadToEnd();
-                    using var _ = JsonDocument.Parse(contents[name]);
-                }
-                if (contents.Count > 0) return contents;
+                var entries = DataFiles.Select(zip.GetEntry).OfType<ZipArchiveEntry>().ToList();
+                var texts = entries.ToDictionary(entry => entry.Name, ReadText);
+                foreach (var text in texts.Values) JsonDocument.Parse(text).Dispose();
+                if (entries.Count > 0) return new Copy(entries.Max(entry => entry.LastWriteTime.DateTime), texts);
             }
             catch (Exception ex) when (ex is InvalidDataException or JsonException)
             {
                 throw new InvalidDataException($"{Path.GetFileName(path)} è danneggiato.", ex);
             }
             throw new InvalidDataException($"{Path.GetFileName(path)} non è una copia dei dati della console.");
+        }
+
+        private static string ReadText(ZipArchiveEntry entry)
+        {
+            using var reader = new StreamReader(entry.Open());
+            return reader.ReadToEnd();
+        }
+
+        /// <summary>
+        /// Puts the data of a copy in the place of the current ones, that go in a copy of their own: returns its path.
+        /// </summary>
+        public static string Restore(Copy copy)
+        {
+            var currentCopy = Path.Combine(Folder, $"sparkx_prima_del_ripristino_{DateTime.Now:yyyy-MM-dd_HHmmss}.zip");
+            Save(currentCopy);
+
+            foreach (var name in DataFiles)
+            {
+                if (copy.Texts.TryGetValue(name, out var text)) UserData.Write(name, text);
+                else File.Delete(UserData.PathOf(name)); // There was none at the time
+            }
+            return currentCopy;
         }
     }
 }

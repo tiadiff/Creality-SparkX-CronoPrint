@@ -128,7 +128,7 @@ namespace SparkXPrintConsole
             };
             PostJsonToWeb(initPayload);
             if (_settingsError != null) PostNotice(_settingsError, "error", "settings");
-            PostNotice(_noticeAfterReload);
+            if (_noticeAfterReload != null) PostNotice(_noticeAfterReload);
             _noticeAfterReload = null;
 
             // 2. Start polling timer for live print telemetries

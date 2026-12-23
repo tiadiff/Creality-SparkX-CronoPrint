@@ -182,9 +182,10 @@ namespace SparkXPrintConsole
             };
             if (dialog.ShowDialog(this) != DialogResult.OK) return;
 
+            var copy = DataBackup.Open(dialog.FileName);
             var answer = MessageBox.Show(
                 this,
-                $"Sostituire i dati della console con quelli di {Path.GetFileName(dialog.FileName)}?\n\n" +
+                $"Sostituire i dati della console con quelli della copia del {copy.Time:dd/MM/yyyy} alle {copy.Time:HH:mm}?\n\n" +
                 "Storico, note, bobine, manutenzione e impostazioni tornano come erano allora. I dati di adesso restano in una copia.",
                 this.Text, MessageBoxButtons.YesNo, MessageBoxIcon.Question);
             if (answer != DialogResult.Yes) return;
@@ -193,7 +194,7 @@ namespace SparkXPrintConsole
             if (_isSyncing) throw new InvalidOperationException("è in corso una sincronizzazione. Riprova quando finisce.");
 
             SaveNotes();
-            var currentCopy = DataBackup.Restore(dialog.FileName);
+            var currentCopy = DataBackup.Restore(copy);
             _pollTimer.Stop();
             _currentJobs = new();
             _isHistoryLoaded = false;
