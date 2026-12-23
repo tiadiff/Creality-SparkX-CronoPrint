@@ -124,7 +124,9 @@ namespace SparkXPrintConsole
                     break;
 
                 case "open_guide":
-                    OpenWithWindows(Path.Combine(AppContext.BaseDirectory, "Guida_SparkX_Console.pdf"));
+                    var guide = Path.Combine(AppContext.BaseDirectory, "Guida_SparkX_Console.pdf");
+                    if (File.Exists(guide)) OpenWithWindows(guide);
+                    else PostNotice("La guida non è accanto al programma: scaricala di nuovo con la console.", "error");
                     break;
 
                 case "save_backup":
