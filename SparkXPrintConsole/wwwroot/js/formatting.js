@@ -75,7 +75,8 @@ const isMulticolor = j => j.filaments.length > 1;
 const changesText = j => j.filament_changes === 1 ? '1 cambio' : `${j.filament_changes} cambi`;
 
 // Without any infill its pattern means nothing
-const infillText = j => hasValue(j.infill_density) && hasValue(j.infill_pattern) && parseFloat(j.infill_density) > 0
+const hasInfill = j => hasValue(j.infill_density) && hasValue(j.infill_pattern) && parseFloat(j.infill_density) > 0;
+const infillText = j => hasInfill(j)
     ? `${withUnit(j.infill_density, '')} (${textOf(j.infill_pattern)})`
     : withUnit(j.infill_density, '');
 

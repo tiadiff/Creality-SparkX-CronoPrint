@@ -597,6 +597,15 @@ button.summary-item:hover .summary-note {
     }
 }
 
+@media screen and (max-width: 1000px) {
+    .brand-subtitle,
+    #btnSpools .btn-label,
+    #btnMaintenance .btn-label,
+    .header-divider {
+        display: none;
+    }
+}
+
 @media screen and (max-width: 860px) {
     .live-card {
         grid-template-columns: minmax(0, 1fr);
@@ -606,11 +615,15 @@ button.summary-item:hover .summary-note {
         font-size: 36px;
     }
 
-    .brand-subtitle,
-    #btnSpools .btn-label,
-    #btnMaintenance .btn-label,
-    .header-divider {
-        display: none;
+    .app-header-row {
+        flex-wrap: wrap;
+        gap: 8px 12px;
+        padding-top: 10px;
+        padding-bottom: 10px;
+    }
+
+    .header-actions {
+        margin-left: 0;
     }
 
     .summary {
@@ -636,17 +649,6 @@ button.summary-item:hover .summary-note {
     .page-main {
         padding-right: 14px;
         padding-left: 14px;
-    }
-
-    .app-header-row {
-        flex-wrap: wrap;
-        gap: 8px 12px;
-        padding-top: 10px;
-        padding-bottom: 10px;
-    }
-
-    .header-actions {
-        margin-left: 0;
     }
 
     .live-thumb {

@@ -16,12 +16,13 @@
 - Split the page into styles and scripts by topic, and the sources into `App`, `Printer` and `Data`. The report is still a single file.
 - Renamed `deletable_Avvia_SparkX_Console.bat` to `Avvia_SparkX_Console.bat`.
 - Kept the costs out of the stored history: they follow the prices.
+- Let a later .NET run the console when .NET 8, that Microsoft no longer updates since November 2026, is missing.
 - Rewrote `README.md` with new pictures, and moved here the notes of the earlier versions.
 ### Fixed
 - Raised the contrast of the faintest texts to at least 4.5 in both themes.
 - Wrote `1,00 kg` instead of `1000,0 g` for a weight just below one kilogram.
 - Called grey or black the darkest filaments, instead of naming a color that the eye does not see in them.
-- Left out of the list the waste of the prints that have none.
+- Left out of the list the waste of the prints that have none, and out of the table the pattern of an infill of 0%.
 
 ## 2026-12-23 (v1.5.0)
 ### Added

@@ -1,8 +1,8 @@
 # Demo: the console without a printer
 
 `Prova_Senza_Stampante.bat`, in the folder above, opens the console with a simulated printer: more than a year of made-up
-prints, one in progress, a camera, and some notes, spools and maintenance tasks. It needs the .NET 8 SDK and Python 3.9 or
-later, with nothing to install.
+prints, one in progress, a camera, and some notes, spools and maintenance tasks. It needs the .NET SDK and Python 3.9 or
+later, with no other package.
 
 * The simulated printer answers like Moonraker, at an address of the PC itself (`127.0.0.77`, ports 17125 and 8000). The
   console of the demo knows only that one: it never looks for a real printer.

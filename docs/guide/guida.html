@@ -178,7 +178,7 @@ tr { break-inside: avoid; }
 
 <section id="inizio">
     <h2><span>1</span>Per cominciare</h2>
-    <p>Serve un PC con Windows 10 o 11 a 64 bit, collegato alla stessa rete della stampante, con il <strong>.NET 8 Desktop Runtime</strong> e <strong>Microsoft Edge WebView2</strong>, che in Windows 11 c'è già.</p>
+    <p>Serve un PC con Windows 10 o 11 a 64 bit, collegato alla stessa rete della stampante, con il <strong>.NET Desktop Runtime</strong>, versione 8 o successiva, e <strong>Microsoft Edge WebView2</strong>, che in Windows 11 c'è già. Se .NET manca, scegli la versione 10: la 8 non riceve più aggiornamenti da novembre 2026.</p>
     <ul>
         <li>Scompatta il file <code>.zip</code> dell'ultima versione in una cartella qualsiasi e avvia <code>SparkXPrintConsole.exe</code>.</li>
         <li>Se la stampante non risponde all'indirizzo che conosce, la console la <strong>cerca da sola</strong> nella rete locale e se ne ricorda. Se non la trova, scrivi l'indirizzo IP nelle impostazioni e premi <strong>Prova la connessione</strong>.</li>
@@ -188,7 +188,7 @@ tr { break-inside: avoid; }
     <div class="note"><p><strong>La console legge e basta.</strong> L'unico comando che manda alla stampante è <strong>Ristampa</strong>, e prima chiede sempre conferma.</p></div>
 
     <h3>Provarla senza stampante</h3>
-    <p>Con i sorgenti del progetto, il file <code>Prova_Senza_Stampante.bat</code> apre la console con una stampante simulata: più di un anno di stampe inventate, una in corso e la telecamera. Servono il .NET 8 SDK e Python. I dati della prova stanno a parte, e quelli veri non vengono toccati.</p>
+    <p>Con i sorgenti del progetto, il file <code>Prova_Senza_Stampante.bat</code> apre la console con una stampante simulata: più di un anno di stampe inventate, una in corso e la telecamera. Servono il .NET SDK e Python. I dati della prova stanno a parte, e quelli veri non vengono toccati.</p>
     <figure><img src="oggetti.jpg" alt="I sedici oggetti della prova" style="border: none"><figcaption>Gli oggetti stampati nella prova, gli stessi delle immagini di questa guida.</figcaption></figure>
 
     <h3>Che cosa si ricorda</h3>

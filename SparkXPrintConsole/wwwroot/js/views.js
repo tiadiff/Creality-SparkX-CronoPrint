@@ -87,7 +87,7 @@ const TABLE_COLUMNS = 14;
 
 function tableRow(j) {
     const supports = hasValue(j.support_label) && !j.supports_enabled ? 'No' : textOf(j.support_label);
-    const pattern = hasValue(j.infill_pattern) ? `<div class="cell-pattern">${textOf(j.infill_pattern)}</div>` : '';
+    const pattern = hasInfill(j) ? `<div class="cell-pattern">${textOf(j.infill_pattern)}</div>` : '';
     return `
         <tr ${jobAttributes(j)}>
             <td><div class="thumb">${thumbnailHtml(j)}</div></td>

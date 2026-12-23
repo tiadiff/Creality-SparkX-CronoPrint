@@ -64,7 +64,7 @@ Hours, filament, cost or number of prints by day, week or month; a calendar of t
 
 ## Installation
 
-The console needs Windows 10 or 11 (64-bit), the [.NET 8.0 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/8.0) and the [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/), which Windows 11 already has.
+The console needs Windows 10 or 11 (64-bit), the [.NET Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0), version 8 or later, and the [WebView2 Runtime](https://developer.microsoft.com/en-us/microsoft-edge/webview2/), which Windows 11 already has. Microsoft no longer updates .NET 8: on a new PC, choose .NET 10.
 
 1. Unzip the package of the [latest release](https://github.com/tiadiff/Creality-SparkX-CronoPrint/releases/latest) anywhere.
 2. Launch `SparkXPrintConsole.exe`. If the printer does not answer at the known address, the console searches the local network for it.
@@ -72,10 +72,10 @@ The console needs Windows 10 or 11 (64-bit), the [.NET 8.0 Desktop Runtime](http
 
 A new version can be unzipped anywhere: it finds the data of the earlier ones. To update from version 1.3.0 or earlier, unzip the new one over it, because those versions kept settings and history next to the program.
 
-**From the sources,** with the .NET 8.0 SDK, `Avvia_SparkX_Console.bat` compiles what changed since the last start and opens the console.
+**From the sources,** with the .NET SDK, version 8 or later, `Avvia_SparkX_Console.bat` compiles what changed since the last start and opens the console.
 
 ### Try It Without a Printer
-`Prova_Senza_Stampante.bat` opens the console with a [simulated printer](demo/README.md): more than a year of made-up prints, one in progress and a camera. It needs the .NET 8.0 SDK and Python 3.9 or later. It never touches the real printer, nor the data of the real console.
+`Prova_Senza_Stampante.bat` opens the console with a [simulated printer](demo/README.md): more than a year of made-up prints, one in progress and a camera. It needs the .NET SDK and Python 3.9 or later. It never touches the real printer, nor the data of the real console.
 
 ![The sixteen objects of the demo](docs/demo_models.png)
 
@@ -179,7 +179,7 @@ GitHub runs the first three at every push. The rules of the calculations are the
 - **A price for every filament,** a **calendar** of the last year in the statistics, and more ways to sort, also from the headers of the table.
 - **Daily backups** of the data, with a copy to save anywhere and to restore, also on another PC.
 - An **illustrated guide,** that `F1` opens, and a **demo** with a simulated printer.
-- Sources split by topic, with tests that run at every push.
+- It runs with .NET 10 and 11 too, and its sources are split by topic, with tests that run at every push.
 
 [`CHANGELOG.md`](CHANGELOG.md) tells every change, also of the earlier versions.
 
