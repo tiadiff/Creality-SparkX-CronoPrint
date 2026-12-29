@@ -1,4 +1,4 @@
-# Creality SparkX CronoPrint
+# Creality SparkX CronoPrint: 3D print history, costs and statistics
 
 **A Windows console for the prints of a Creality SparkX i7: live status and camera, the whole history, costs, filament spools, statistics and maintenance, read straight from the printer.**
 
@@ -182,6 +182,19 @@ GitHub runs the first three at every push. The rules of the calculations are the
 - It runs with .NET 10 and 11 too, and its sources are split by topic, with tests that run at every push.
 
 [`CHANGELOG.md`](CHANGELOG.md) tells every change, also of the earlier versions.
+
+---
+
+## More for the Creality SparkX i7
+
+| Project | What it is for |
+| :--- | :--- |
+| [Vision AI](https://github.com/tiadiff/Creality-Print-VisionAI) | Spaghetti detection and a sharper camera inside Creality Print |
+| [Tray widget](https://github.com/tiadiff/creality-sparkx-widgety) | The state of the print next to the Windows clock |
+| [Melody Studio](https://github.com/tiadiff/Creality-PrintMelody) | Your own start, end and alert sounds |
+| [Pen Plotter Studio](https://github.com/tiadiff/Creality-SparkX-PenPlotter) | Drawings on paper, with a pen in place of the nozzle |
+| [Creality Print optimizer](https://github.com/tiadiff/Creality-SparkX-Optimizer) | Fixes for slow startup, freezes and crashes of Creality Print 7.3 |
+| [CAD and STL models](https://github.com/tiadiff/SPARKX-i7-CFS-Nano-CAD-Files) | The printer with and without CFS Nano, for FreeCAD and Blender |
 
 ---
 
