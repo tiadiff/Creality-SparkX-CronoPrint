@@ -187,6 +187,8 @@ GitHub runs the first three at every push. The rules of the calculations are the
 
 ## More for the Creality SparkX i7
 
+[**Awesome SparkX i7**](https://github.com/tiadiff/awesome-sparkx-i7) collects the tools, models and guides that everybody has made for this printer. These are mine:
+
 | Project | What it is for |
 | :--- | :--- |
 | [Vision AI](https://github.com/tiadiff/Creality-Print-VisionAI) | Spaghetti detection and a sharper camera inside Creality Print |
