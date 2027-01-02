@@ -11,7 +11,7 @@
   <img src="docs/console_dark.png" alt="The console with a print in progress, the camera and the list of the prints">
 </picture>
 
-[**Download**](https://github.com/tiadiff/Creality-SparkX-CronoPrint/releases/latest) · [**Illustrated guide** (PDF, in Italian)](docs/Guida_SparkX_Console.pdf) · [**Try it without a printer**](#try-it-without-a-printer) · [**Changes**](CHANGELOG.md)
+[**Download**](https://github.com/tiadiff/Creality-SparkX-CronoPrint/releases/latest) · [**Illustrated guide** (PDF, in Italian)](docs/Guida_SparkX_Console.pdf) · [**Try it without a printer**](#try-it-without-a-printer) · [**Changes**](CHANGELOG.md) · [**Privacy** (EN / IT)](PRIVACY.md)
 
 It is a desktop application (.NET 8 WinForms with an embedded WebView2 page) for the **SparkX i7** and the **K1 / K1 Max** family, running Moonraker and Klipper. The interface is in Italian. It only reads from the printer: the one command that it sends is a reprint, after a confirmation. *The prints in the pictures are made up.*
 
